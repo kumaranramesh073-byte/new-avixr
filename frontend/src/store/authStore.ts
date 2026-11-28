@@ -104,7 +104,12 @@ export const useAuthStore = create<AuthState>((set) => ({
             set({ user: null, businessDNA: null, onboardingComplete: false, entitlement: null, isLoading: false });
             return;
         }
-        supabase.auth.getSession().then(async ({ data }) => {
+        Promise.race([
+            supabase.auth.getSession(),
+            new Promise<{ data: { session: null } }>((resolve) =>
+                setTimeout(() => resolve({ data: { session: null } }), 3000)
+            ),
+        ]).then(async ({ data }) => {
             const sbUser = data.session?.user;
             if (!sbUser) {
                 set({ user: null, businessDNA: null, onboardingComplete: false, entitlement: null, isLoading: false });
