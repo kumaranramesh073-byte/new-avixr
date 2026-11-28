@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { supabase } from '../lib/supabase';
 import { getAuthHeaders } from '../lib/authHeaders';
+import { getPaymentEntitlementApi, type OrganizationEntitlement } from '../api/client';
 
 export type UserRole = 'admin' | 'superadmin' | 'user';
 
@@ -27,6 +28,7 @@ interface AuthState {
     isLoading: boolean;
     onboardingComplete: boolean;
     businessDNA: BusinessDNA | null;
+    entitlement: OrganizationEntitlement | null;
     initialize: () => void;
     login: (email: string, password: string) => Promise<void>;
     signup: (email: string, password: string, name?: string, company?: string) => Promise<void>;
@@ -34,6 +36,7 @@ interface AuthState {
     logout: () => Promise<void>;
     completeOnboarding: (dna: BusinessDNA) => Promise<void>;
     resetOnboarding: () => Promise<void>;
+    refreshEntitlement: () => Promise<OrganizationEntitlement | null>;
 }
 
 const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3100/api';
@@ -82,16 +85,30 @@ export const useAuthStore = create<AuthState>((set) => ({
     isLoading: true,
     onboardingComplete: false,
     businessDNA: null,
+    entitlement: null,
+
+    refreshEntitlement: async () => {
+        try {
+            const res = await getPaymentEntitlementApi();
+            set({ entitlement: res.entitlement ?? null });
+            return res.entitlement ?? null;
+        } catch {
+            return null;
+        }
+    },
 
     initialize: () => {
         supabase.auth.getSession().then(async ({ data }) => {
             const sbUser = data.session?.user;
             if (!sbUser) {
-                set({ user: null, businessDNA: null, onboardingComplete: false, isLoading: false });
+                set({ user: null, businessDNA: null, onboardingComplete: false, entitlement: null, isLoading: false });
                 return;
             }
 
-            const profile = await fetchBackendProfile();
+            const [profile, ent] = await Promise.all([
+                fetchBackendProfile(),
+                getPaymentEntitlementApi().then(r => r.entitlement).catch(() => null),
+            ]);
             const dna = profile?.dna ?? null;
             const complete = !!profile?.onboardingComplete;
 
@@ -99,6 +116,7 @@ export const useAuthStore = create<AuthState>((set) => ({
                 user: userFromSupabase(sbUser, profile?.role, profile?.organizationId),
                 businessDNA: dna,
                 onboardingComplete: complete,
+                entitlement: ent,
                 isLoading: false,
             });
         });
@@ -106,15 +124,19 @@ export const useAuthStore = create<AuthState>((set) => ({
         supabase.auth.onAuthStateChange(async (_event, session) => {
             const sbUser = session?.user;
             if (!sbUser) {
-                set({ user: null, businessDNA: null, onboardingComplete: false });
+                set({ user: null, businessDNA: null, onboardingComplete: false, entitlement: null });
                 return;
             }
 
-            const profile = await fetchBackendProfile();
+            const [profile, ent] = await Promise.all([
+                fetchBackendProfile(),
+                getPaymentEntitlementApi().then(r => r.entitlement).catch(() => null),
+            ]);
             set(state => ({
                 user: userFromSupabase(sbUser, profile?.role ?? state.user?.role, profile?.organizationId ?? state.user?.organizationId),
                 businessDNA: profile ? profile.dna : state.businessDNA,
                 onboardingComplete: profile ? profile.onboardingComplete : state.onboardingComplete,
+                entitlement: ent ?? state.entitlement,
             }));
         });
     },
@@ -123,11 +145,15 @@ export const useAuthStore = create<AuthState>((set) => ({
         const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw new Error(error.message);
         if (!data.user) throw new Error('No user returned');
-        const profile = await fetchBackendProfile();
+        const [profile, ent] = await Promise.all([
+            fetchBackendProfile(),
+            getPaymentEntitlementApi().then(r => r.entitlement).catch(() => null),
+        ]);
         set({
             user: userFromSupabase(data.user, profile?.role, profile?.organizationId),
             businessDNA: profile?.dna ?? null,
             onboardingComplete: !!profile?.onboardingComplete,
+            entitlement: ent,
         });
     },
 

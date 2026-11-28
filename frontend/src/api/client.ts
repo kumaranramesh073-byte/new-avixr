@@ -95,6 +95,58 @@ export async function updateSession(
 
 // ─── Resource APIs ────────────────────────────────────────────────────────────
 
+export interface DiscoveredBusinessDNA {
+    discovered: boolean;
+    scrapeStatus: 'success' | 'minimal_content' | 'blocked' | 'unreachable' | 'invalid_url';
+    websiteUrl: string;
+    finalUrl: string | null;
+    httpStatus: number | null;
+    pageTitle: string | null;
+    extractedTextLength: number;
+    aiExtractionUsed: boolean;
+    businessName: string | null;
+    industry: string | null;
+    subIndustry: string | null;
+    companyDescription: string | null;
+    products: string[];
+    services: string[];
+    targetCustomers: string[];
+    businessModel: string | null;
+    revenueModel: string | null;
+    geographicMarkets: string[];
+    competitors: string[];
+    strengthsAndPositioning: string[];
+    suggestedTeamSize: string | null;
+    suggestedGoals: string[];
+    provenance: {
+        extractedFields: string[];
+        inferredFields: string[];
+        unknownFields: string[];
+        evidenceByField: Record<string, string>;
+    };
+    warnings: string[];
+    error?: string;
+}
+
+export async function discoverBusinessDNA(websiteUrl: string): Promise<DiscoveredBusinessDNA> {
+    const res = await fetch(`${API_BASE}/dna/discover`, {
+        method: 'POST',
+        headers: await getHeaders(),
+        body: JSON.stringify({ websiteUrl }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok && json.scrapeStatus === undefined) {
+        throw new Error(json.error || `Website discovery failed (${res.status})`);
+    }
+    return json as DiscoveredBusinessDNA;
+}
+
+export async function fetchDataSourceCatalog(): Promise<import('../types').ConnectorCatalogEntry[]> {
+    const res = await fetch(`${API_BASE}/data-sources/catalog`, { headers: await getHeaders() });
+    if (!res.ok) throw new Error('Failed to fetch connector catalog');
+    return res.json();
+}
+
 export async function fetchDataSources(): Promise<Record<string, unknown>[]> {
     const res = await fetch(`${API_BASE}/data-sources`, { headers: await getHeaders() });
     if (!res.ok) throw new Error('Failed to fetch data sources');
@@ -104,8 +156,16 @@ export async function fetchDataSources(): Promise<Record<string, unknown>[]> {
 export async function createDataSource(payload: {
     name: string;
     type: string;
+    sourceType?: string;
     region?: string;
-    status?: string;
+    host?: string;
+    port?: number;
+    databaseName?: string;
+    schemaName?: string;
+    warehouse?: string;
+    username?: string;
+    credentials?: Record<string, string>;
+    testOnSave?: boolean;
 }): Promise<Record<string, unknown>> {
     const res = await fetch(`${API_BASE}/data-sources`, {
         method: 'POST',
@@ -119,8 +179,36 @@ export async function createDataSource(payload: {
     return res.json();
 }
 
+export async function testDataSource(id: string): Promise<import('../types').ConnectorTestResult> {
+    const res = await fetch(`${API_BASE}/data-sources/${encodeURIComponent(id)}/test`, {
+        method: 'POST',
+        headers: await getHeaders(),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok && !json.status) {
+        throw new Error(json.error || 'Failed to test data source connection');
+    }
+    return json;
+}
+
+export async function queryDataSource(
+    id: string,
+    query: string
+): Promise<import('../types').ConnectorQueryResult> {
+    const res = await fetch(`${API_BASE}/data-sources/${encodeURIComponent(id)}/query`, {
+        method: 'POST',
+        headers: await getHeaders(),
+        body: JSON.stringify({ query }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok && json.retrieved === undefined) {
+        throw new Error(json.error || 'Failed to execute connector query');
+    }
+    return json;
+}
+
 export async function deleteDataSource(id: string): Promise<void> {
-    const res = await fetch(`${API_BASE}/data-sources/${id}`, {
+    const res = await fetch(`${API_BASE}/data-sources/${encodeURIComponent(id)}`, {
         method: 'DELETE',
         headers: await getHeaders(),
     });
@@ -185,4 +273,584 @@ export async function executeStep(
 ): Promise<Record<string, unknown>> {
     // No longer called directly — backend handles all step execution
     return { summary: 'Execution handled by backend.' };
+}
+
+// ─── Competitor Intelligence & Early-Warning Radar API ────────────────────────
+
+export interface PricingPlan {
+    planName: string;
+    price: string;
+    billingCycle?: string;
+    features?: string[];
+    sourceUrl?: string;
+    status: 'Verified' | 'Not Publicly Available';
+}
+
+export interface CompetitorWebsiteAnalysis {
+    sourceUrl: string;
+    checkedUrls: string[];
+    companyName: string | null;
+    description: string | null;
+    products: string[];
+    services: string[];
+    pricingPlans: PricingPlan[];
+    pricingStatus: 'Verified' | 'Not Publicly Available';
+    features: string[];
+    targetCustomers: string[];
+    geographicMarkets: string[];
+    businessModel: string | null;
+    positioning: string | null;
+    announcements: Array<{ title: string; url: string; snippet?: string }>;
+    promotions: string[];
+    extractedAt: string;
+    extractionMethod: 'scrape+ai' | 'scrape-only';
+    warnings: string[];
+}
+
+export interface WeakSignal {
+    id: string;
+    signalHash: string;
+    source: 'arxiv' | 'web_search' | 'website_announcement';
+    title: string;
+    summary: string;
+    url: string;
+    publishedAt: string | null;
+    detectedAt: string;
+    category: string;
+    confidence: 'Verified' | 'Inferred';
+}
+
+export interface ProbabilisticForecast {
+    id: string;
+    predictedEvent: string;
+    probability: number;
+    confidenceLabel?: string;
+    timeHorizon: string;
+    supportingSignalIds: string[];
+    sourceReferences: string[];
+    reasoning: string;
+    alternativeExplanations: string[];
+    limitations: string;
+    disclaimer: string;
+}
+
+export interface CompetitorHistoryEntry {
+    recordedAt: string;
+    summary: string;
+    changes: string[];
+    sourceUrl: string;
+}
+
+export interface CompetitorRecord {
+    id: string;
+    organizationId: string;
+    userId: string;
+    competitorName: string;
+    industry: string | null;
+    websiteUrl: string | null;
+    competitorType: 'direct' | 'indirect' | 'substitute';
+    discoverySource: 'discovered' | 'manual';
+    threatLevel: number | null;
+    marketVelocity: number | null;
+    analysis: CompetitorWebsiteAnalysis | null;
+    signals: WeakSignal[];
+    history: CompetitorHistoryEntry[];
+    lastVerifiedAt: string | null;
+    createdAt: string;
+}
+
+export interface DiscoveredCompetitorCandidate {
+    competitorName: string;
+    websiteUrl: string;
+    snippet: string;
+    competitorType: 'direct' | 'indirect' | 'substitute';
+    discoverySource: 'discovered';
+    sourceProvider: string;
+    evidenceUrl: string;
+}
+
+export interface CompetitorComparisonReport {
+    generatedAt: string;
+    competitorName: string;
+    ourCompanyName: string;
+    sections: Array<{
+        dimension: string;
+        ourBusiness: string;
+        competitor: string;
+        status: 'Verified' | 'Inferred' | 'Unavailable' | 'Outdated';
+        evidenceUrl?: string;
+    }>;
+    strengths: string[];
+    weaknesses: string[];
+    differentiationOpportunities: string[];
+    competitiveGaps: string[];
+    potentialThreats: string[];
+    limitations: string[];
+}
+
+export interface CompetitorMonitorStatus {
+    enabled: boolean;
+    status: 'Not Scheduled' | 'Scheduled' | 'Running' | 'Error';
+    intervalMinutes: number;
+    lastRunAt: string | null;
+    lastSuccessAt: string | null;
+    lastError: string | null;
+    lastSweepSummary: {
+        organizationsChecked: number;
+        competitorsChecked: number;
+        signalsAdded: number;
+    } | null;
+    sourcesChecked: Record<string, string>;
+}
+
+export type CompetitiveScenarioType =
+    | 'price_cut_10'
+    | 'price_cut_20'
+    | 'price_cut_30'
+    | 'new_product_launch'
+    | 'new_market_entry'
+    | 'new_features'
+    | 'marketing_surge'
+    | 'workforce_expansion'
+    | 'new_business_model';
+
+export interface CompetitiveSimulationResult {
+    simulationId: string | null;
+    scenarioTitle: string;
+    assumptions: string[];
+    simulation: {
+        is_simulated?: boolean;
+        data_classification?: string;
+        executive_summary?: string;
+        market_score?: number;
+        risk_level?: string;
+        degraded?: boolean;
+        message?: string;
+        [key: string]: unknown;
+    };
+    decisionScore: Record<string, unknown>;
+}
+
+async function competitorFetch<T>(path: string, init?: RequestInit): Promise<T> {
+    const headers = await getHeaders();
+    const res = await fetch(`${API_BASE}/competitors${path}`, {
+        ...init,
+        headers: {
+            ...headers,
+            ...(init?.headers || {}),
+        },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        throw new Error(body?.error || `Request failed (${res.status})`);
+    }
+    return body as T;
+}
+
+export async function listCompetitorsApi(): Promise<{
+    competitors: CompetitorRecord[];
+    count: number;
+    monitorStatus: CompetitorMonitorStatus;
+}> {
+    return competitorFetch('/');
+}
+
+export async function discoverCompetitorsApi(query?: string): Promise<{
+    candidates: DiscoveredCompetitorCandidate[];
+    provider: string;
+    warnings: string[];
+}> {
+    return competitorFetch('/discover', {
+        method: 'POST',
+        body: JSON.stringify({ query }),
+    });
+}
+
+export async function saveCompetitorApi(payload: {
+    competitorName: string;
+    websiteUrl?: string;
+    industry?: string;
+    competitorType?: 'direct' | 'indirect' | 'substitute';
+    discoverySource?: 'discovered' | 'manual';
+    analyzeNow?: boolean;
+}): Promise<{ competitor: CompetitorRecord }> {
+    return competitorFetch('/', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+    });
+}
+
+export async function updateCompetitorApi(
+    id: string,
+    payload: {
+        competitorName?: string;
+        websiteUrl?: string;
+        industry?: string;
+        competitorType?: 'direct' | 'indirect' | 'substitute';
+        analyzeNow?: boolean;
+    }
+): Promise<{ competitor: CompetitorRecord }> {
+    return competitorFetch(`/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload),
+    });
+}
+
+export async function deleteCompetitorApi(id: string): Promise<{ deleted: boolean; id: string }> {
+    return competitorFetch(`/${id}`, { method: 'DELETE' });
+}
+
+export async function analyzeCompetitorWebsiteApi(
+    id: string,
+    websiteUrl?: string
+): Promise<{ competitor: CompetitorRecord }> {
+    return competitorFetch(`/${id}/analyze`, {
+        method: 'POST',
+        body: JSON.stringify({ websiteUrl }),
+    });
+}
+
+export async function compareCompetitorApi(
+    id: string
+): Promise<{ comparison: CompetitorComparisonReport }> {
+    return competitorFetch(`/${id}/compare`, { method: 'POST' });
+}
+
+export async function collectCompetitorSignalsApi(id: string): Promise<{
+    competitor: CompetitorRecord;
+    signalsAdded: number;
+    sourcesChecked: Record<string, string>;
+    forecasts: ProbabilisticForecast[];
+}> {
+    return competitorFetch(`/${id}/signals`, { method: 'POST' });
+}
+
+export async function runCompetitiveSimulationApi(
+    id: string,
+    scenarioType: CompetitiveScenarioType,
+    customDetails?: string
+): Promise<{ simulation: CompetitiveSimulationResult }> {
+    return competitorFetch(`/${id}/simulate`, {
+        method: 'POST',
+        body: JSON.stringify({ scenarioType, customDetails }),
+    });
+}
+
+export async function listCompetitiveSimulationsApi(): Promise<{
+    simulations: Array<Record<string, unknown>>;
+    count: number;
+}> {
+    return competitorFetch('/simulations');
+}
+
+export async function runCompetitorMonitorSweepApi(): Promise<{
+    competitorsChecked: number;
+    signalsAdded: number;
+    sourcesChecked: Record<string, string>;
+    monitorStatus: CompetitorMonitorStatus;
+}> {
+    return competitorFetch('/monitor/run', { method: 'POST' });
+}
+
+// ─── Private Customer Uploads, Google Drive/Sheets & Consent / Deletion API ───
+
+export interface UploadedFileItem {
+    id: string;
+    organizationId: string;
+    userId: string;
+    fileName: string;
+    fileSizeBytes: number;
+    mimeType: string;
+    storagePath: string;
+    parsedStatus: string;
+    columns: string[];
+    rowCount: number;
+    sheetNames: string[];
+    previewRows: Record<string, unknown>[];
+    validationWarnings: string[];
+    createdAt: string;
+}
+
+export type GoogleProvider = 'google_drive' | 'google_sheets';
+
+export interface GoogleIntegrationStatusItem {
+    provider: GoogleProvider;
+    configuredOnServer: boolean;
+    status: 'connected' | 'disconnected' | 'revoked' | 'error' | 'not_configured';
+    accountEmail: string | null;
+    scopes: string[];
+    selectedResources: Array<{ id: string; name: string; mimeType?: string }>;
+    tokenExpiresAt: string | null;
+    revokedAt: string | null;
+    lastError: string | null;
+    updatedAt: string | null;
+}
+
+export type ConsentCategory =
+    | 'uploaded_files'
+    | 'google_drive'
+    | 'google_sheets'
+    | 'business_dna'
+    | 'competitor_intelligence'
+    | 'financial_data'
+    | 'enterprise_connectors';
+
+export interface ConsentPreferenceItem {
+    category: ConsentCategory;
+    label: string;
+    description: string;
+    granted: boolean;
+    grantedAt: string | null;
+    revokedAt: string | null;
+    updatedAt: string | null;
+}
+
+async function authedJson<T>(path: string, init?: RequestInit): Promise<T> {
+    const headers = await getHeaders();
+    const res = await fetch(`${API_BASE}${path}`, {
+        ...init,
+        headers: {
+            ...headers,
+            ...(init?.headers || {}),
+        },
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        throw new Error(body?.error || `Request failed (${res.status})`);
+    }
+    return body as T;
+}
+
+export async function listUploadedFilesApi(): Promise<{ files: UploadedFileItem[]; count: number }> {
+    return authedJson('/uploads');
+}
+
+export async function uploadCustomerFileApi(file: File): Promise<{ file: UploadedFileItem }> {
+    const headers = await getHeaders();
+    const cleanHeaders: Record<string, string> = {};
+    if ('Authorization' in headers && typeof (headers as Record<string, string>).Authorization === 'string') {
+        cleanHeaders.Authorization = (headers as Record<string, string>).Authorization;
+    }
+    const form = new FormData();
+    form.append('file', file);
+    const res = await fetch(`${API_BASE}/uploads`, {
+        method: 'POST',
+        headers: cleanHeaders,
+        body: form,
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        throw new Error(body?.error || `Upload failed (${res.status})`);
+    }
+    return body as { file: UploadedFileItem };
+}
+
+export async function getUploadedFileSignedUrlApi(
+    id: string
+): Promise<{ signedUrl: string; expiresInSeconds: number }> {
+    return authedJson(`/uploads/${id}/download`);
+}
+
+export async function deleteUploadedFileApi(id: string): Promise<{ deleted: boolean; id: string }> {
+    return authedJson(`/uploads/${id}`, { method: 'DELETE' });
+}
+
+export async function getGoogleIntegrationsStatusApi(): Promise<{
+    configuredOnServer: boolean;
+    integrations: GoogleIntegrationStatusItem[];
+}> {
+    return authedJson('/integrations/google/status');
+}
+
+export async function startGoogleOAuthApi(provider: GoogleProvider): Promise<{ authUrl: string; provider: GoogleProvider }> {
+    return authedJson(`/integrations/google/${provider}/auth-url`, { method: 'POST' });
+}
+
+export async function selectGoogleResourcesApi(
+    provider: GoogleProvider,
+    resources: Array<{ id: string; name: string; mimeType?: string }>
+): Promise<{ selectedResources: Array<{ id: string; name: string; mimeType?: string }> }> {
+    return authedJson(`/integrations/google/${provider}/select`, {
+        method: 'POST',
+        body: JSON.stringify({ resources }),
+    });
+}
+
+export async function listGoogleDriveFilesApi(): Promise<{
+    files: Array<{ id: string; name: string; mimeType: string; size?: string; modifiedTime?: string }>;
+}> {
+    return authedJson('/integrations/google/drive/files');
+}
+
+export async function readGoogleDriveFileApi(fileId: string): Promise<{
+    file: { id: string; name: string; mimeType: string };
+    contentPreview: string;
+}> {
+    return authedJson(`/integrations/google/drive/files/${encodeURIComponent(fileId)}`);
+}
+
+export async function listGoogleSpreadsheetsApi(): Promise<{
+    spreadsheets: Array<{ id: string; name: string; mimeType: string; modifiedTime?: string }>;
+}> {
+    return authedJson('/integrations/google/sheets/spreadsheets');
+}
+
+export async function readGoogleSpreadsheetApi(
+    spreadsheetId: string,
+    range?: string
+): Promise<{
+    spreadsheetId: string;
+    title: string;
+    sheets: string[];
+    range: string;
+    headers: string[];
+    rows: unknown[][];
+    rowCount: number;
+}> {
+    return authedJson('/integrations/google/sheets/read', {
+        method: 'POST',
+        body: JSON.stringify({ spreadsheetId, range }),
+    });
+}
+
+export async function disconnectGoogleIntegrationApi(provider: GoogleProvider): Promise<{
+    provider: GoogleProvider;
+    disconnected: boolean;
+    providerRevoked: boolean;
+    message: string;
+}> {
+    return authedJson(`/integrations/google/${provider}/disconnect`, { method: 'POST' });
+}
+
+export async function getConsentPreferencesApi(): Promise<{ preferences: ConsentPreferenceItem[] }> {
+    return authedJson('/privacy/consent');
+}
+
+export async function setConsentPreferenceApi(
+    category: ConsentCategory,
+    granted: boolean
+): Promise<{ preference: ConsentPreferenceItem }> {
+    return authedJson('/privacy/consent', {
+        method: 'PUT',
+        body: JSON.stringify({ category, granted }),
+    });
+}
+
+export async function deleteAllCustomerDataApi(confirmation: string): Promise<{
+    status: 'completed' | 'partial_failure';
+    details: Record<string, { deleted: boolean; error?: string }>;
+    message: string;
+}> {
+    return authedJson('/account/data', {
+        method: 'DELETE',
+        body: JSON.stringify({ confirmation }),
+    });
+}
+
+// ─── Payments & Subscription Entitlement API ──────────────────────────────────
+
+export interface PaymentPlanItem {
+    code:
+        | 'basic_monthly'
+        | 'plus_monthly'
+        | 'pro_monthly'
+        | 'basic_yearly'
+        | 'plus_yearly'
+        | 'pro_yearly';
+    name: string;
+    tier: 'basic' | 'plus' | 'pro' | string;
+    subscriptionPlan: 'Basic' | 'Plus' | 'Pro' | string;
+    billingCycle: 'monthly' | 'yearly';
+    periodDays: number;
+    currency: string;
+    totalAmountPaise: number;
+    displayTotalInr: number;
+    maxSeats: number;
+    monthlyTokenQuota: number;
+    simulationLimit: number | null;
+    active: boolean;
+}
+
+export interface OrganizationEntitlement {
+    plan: string;
+    isPaidPlan: boolean;
+    status: string;
+    currentPeriodEnd: string | null;
+    freeLimit: number;
+    freeCompletedCount: number;
+    freeRemaining: number;
+}
+
+export interface CreateOrderResponse {
+    idempotentReplay: boolean;
+    order: {
+        id: string;
+        razorpayOrderId: string;
+        razorpayKeyId: string;
+        amountPaise: number;
+        amount: number;
+        currency: string;
+        planCode: string;
+        planName: string;
+        tier: string;
+        billingCycle: string;
+        status: string;
+    };
+}
+
+export interface VerifyPaymentResponse {
+    verified: boolean;
+    alreadyProcessed: boolean;
+    status: string;
+    subscriptionId?: string | null;
+    message?: string;
+}
+
+export async function getPaymentPlansApi(): Promise<{
+    freePlan: {
+        code: string;
+        name: string;
+        displayTotalInr: number;
+        simulationLimit: number;
+    };
+    plans: PaymentPlanItem[];
+}> {
+    return authedJson('/payments/plans');
+}
+
+export async function getPaymentEntitlementApi(): Promise<{
+    entitlement: OrganizationEntitlement;
+}> {
+    return authedJson('/payments/entitlement');
+}
+
+export async function createPaymentOrderApi(params: {
+    planCode: string;
+    expectedAmountPaise?: number;
+    currency?: string;
+    idempotencyKey?: string;
+}): Promise<CreateOrderResponse> {
+    return authedJson('/payments/create-order', {
+        method: 'POST',
+        headers: params.idempotencyKey
+            ? { 'Idempotency-Key': params.idempotencyKey }
+            : undefined,
+        body: JSON.stringify({
+            planCode: params.planCode,
+            expectedAmountPaise: params.expectedAmountPaise,
+            currency: params.currency ?? 'INR',
+            idempotencyKey: params.idempotencyKey,
+        }),
+    });
+}
+
+export async function verifyPaymentApi(params: {
+    razorpay_order_id: string;
+    razorpay_payment_id: string;
+    razorpay_signature: string;
+}): Promise<VerifyPaymentResponse> {
+    return authedJson('/payments/verify', {
+        method: 'POST',
+        body: JSON.stringify(params),
+    });
 }

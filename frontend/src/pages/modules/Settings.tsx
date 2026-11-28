@@ -1,21 +1,129 @@
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Settings as SettingsIcon, Save, Database, Shield, BrainCircuit } from 'lucide-react';
+import { Settings as SettingsIcon, Save, Shield, BrainCircuit, Trash2, Lock, CreditCard, Check } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { useToastStore } from '../../store/toastStore';
+import {
+    createPaymentOrderApi,
+    deleteAllCustomerDataApi,
+    getConsentPreferencesApi,
+    getPaymentPlansApi,
+    setConsentPreferenceApi,
+    verifyPaymentApi,
+    type ConsentCategory,
+    type ConsentPreferenceItem,
+    type PaymentPlanItem,
+} from '../../api/client';
+import { executeRazorpayCheckoutFlow } from '../../lib/razorpayCheckout';
 
 export default function Settings() {
-    const { businessDNA, completeOnboarding } = useAuthStore();
+    const { businessDNA, completeOnboarding, user, entitlement, refreshEntitlement } = useAuthStore();
     const addToast = useToastStore(s => s.addToast);
     const [dnaForm, setDnaForm] = useState(businessDNA || {
         companyName: '', companyWebsite: '', industry: '', companyDescription: '',
         teamSize: '', goals: [] as string[],
     });
     const [saving, setSaving] = useState(false);
+    const [plans, setPlans] = useState<PaymentPlanItem[]>([]);
+    const [plansLoading, setPlansLoading] = useState(true);
+    const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
+    const [checkingOutPlan, setCheckingOutPlan] = useState<string | null>(null);
+    const [consents, setConsents] = useState<ConsentPreferenceItem[]>([]);
+    const [consentBusy, setConsentBusy] = useState<string | null>(null);
+    const [deleteConfirmText, setDeleteConfirmText] = useState('');
+    const [deletingAll, setDeletingAll] = useState(false);
+    const [deletionResult, setDeletionResult] = useState<{
+        status: string;
+        message: string;
+        details: Record<string, { deleted: boolean; error?: string }>;
+    } | null>(null);
 
     useEffect(() => {
         if (businessDNA) setDnaForm(businessDNA);
     }, [businessDNA]);
+
+    useEffect(() => {
+        getConsentPreferencesApi()
+            .then((res) => setConsents(res.preferences || []))
+            .catch(() => {});
+        getPaymentPlansApi()
+            .then((res) => setPlans(res.plans || []))
+            .catch(() => {})
+            .finally(() => setPlansLoading(false));
+        refreshEntitlement().catch(() => {});
+    }, [refreshEntitlement]);
+
+    const visiblePlans = plans
+        .filter((p) => p.billingCycle === billingCycle && ['Basic', 'Plus', 'Pro'].includes(p.subscriptionPlan))
+        .slice(0, 3);
+
+    const handleSubscribe = async (plan: PaymentPlanItem) => {
+        if (checkingOutPlan) return;
+        setCheckingOutPlan(plan.code);
+        try {
+            const result = await executeRazorpayCheckoutFlow(
+                {
+                    planCode: plan.code,
+                    expectedAmountPaise: plan.totalAmountPaise,
+                    planName: plan.name,
+                    userEmail: user?.email,
+                    userName: user?.displayName,
+                },
+                {
+                    createOrder: createPaymentOrderApi,
+                    verifyPayment: verifyPaymentApi,
+                    refreshEntitlement,
+                }
+            );
+
+            if (result.status === 'activated') {
+                addToast(`${plan.subscriptionPlan} plan activated!`, 'success');
+            } else if (result.status === 'pending') {
+                addToast(result.message, 'info');
+            } else {
+                addToast('Payment cancelled. No charges were made.', 'info');
+            }
+        } catch (err: any) {
+            addToast(err?.message || 'Payment checkout failed', 'error');
+        } finally {
+            setCheckingOutPlan(null);
+        }
+    };
+
+    const handleToggleConsent = async (category: ConsentCategory, nextGranted: boolean) => {
+        setConsentBusy(category);
+        try {
+            const { preference } = await setConsentPreferenceApi(category, nextGranted);
+            setConsents((prev) => prev.map((c) => (c.category === category ? preference : c)));
+            addToast(
+                `${preference.label} sharing ${nextGranted ? 'enabled' : 'revoked'}`,
+                nextGranted ? 'success' : 'info'
+            );
+        } catch (err: any) {
+            addToast(err?.message || 'Failed to update consent preference', 'error');
+        } finally {
+            setConsentBusy(null);
+        }
+    };
+
+    const handleDeleteAllData = async () => {
+        if (deleteConfirmText.trim() !== 'DELETE ALL MY DATA') {
+            addToast('Type "DELETE ALL MY DATA" exactly to confirm.', 'error');
+            return;
+        }
+        setDeletingAll(true);
+        try {
+            const res = await deleteAllCustomerDataApi(deleteConfirmText.trim());
+            setDeletionResult(res);
+            setDeleteConfirmText('');
+            setConsents((prev) => prev.map((c) => ({ ...c, granted: false, grantedAt: null })));
+            addToast(res.message, res.status === 'completed' ? 'success' : 'error');
+        } catch (err: any) {
+            addToast(err?.message || 'Data deletion failed', 'error');
+        } finally {
+            setDeletingAll(false);
+        }
+    };
 
     const handleSave = async () => {
         setSaving(true);
@@ -129,6 +237,106 @@ export default function Settings() {
                     </CardContent>
                 </Card>
 
+                {/* Subscription & Billing */}
+                <Card>
+                    <CardHeader className="border-b bg-white/5 pb-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex items-center gap-2">
+                                <CreditCard size={18} className="text-primary" />
+                                <div>
+                                    <CardTitle className="text-base">Subscription &amp; Billing</CardTitle>
+                                    <CardDescription className="text-xs">
+                                        Current Plan: <span className="font-semibold text-foreground">{entitlement?.plan || 'Free'}</span>
+                                        {entitlement && !entitlement.isPaidPlan && (
+                                            <> · {entitlement.freeRemaining} of {entitlement.freeLimit} free simulations remaining</>
+                                        )}
+                                    </CardDescription>
+                                </div>
+                            </div>
+                            <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs">
+                                <button
+                                    type="button"
+                                    onClick={() => setBillingCycle('monthly')}
+                                    className={`rounded px-3 py-1 font-medium transition ${
+                                        billingCycle === 'monthly'
+                                            ? 'bg-primary text-white shadow-sm'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                >
+                                    Monthly
+                                </button>
+                                <button
+                                    type="button"
+                                    onClick={() => setBillingCycle('yearly')}
+                                    className={`rounded px-3 py-1 font-medium transition ${
+                                        billingCycle === 'yearly'
+                                            ? 'bg-primary text-white shadow-sm'
+                                            : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                >
+                                    Yearly
+                                </button>
+                            </div>
+                        </div>
+                    </CardHeader>
+                    <CardContent className="pt-6">
+                        {plansLoading ? (
+                            <p className="text-xs text-muted-foreground">Loading subscription plans...</p>
+                        ) : visiblePlans.length === 0 ? (
+                            <p className="text-xs text-muted-foreground">Subscription plans are currently unavailable.</p>
+                        ) : (
+                            <div className="grid gap-4 md:grid-cols-3">
+                                {visiblePlans.map((plan) => {
+                                    const isCurrent = entitlement?.isPaidPlan && entitlement.plan === plan.subscriptionPlan;
+                                    const isBusy = checkingOutPlan === plan.code;
+                                    return (
+                                        <div key={plan.code} className="flex flex-col justify-between rounded-lg border border-slate-200 p-4">
+                                            <div className="space-y-2">
+                                                <div className="flex items-center justify-between">
+                                                    <h3 className="text-sm font-bold text-foreground">{plan.subscriptionPlan}</h3>
+                                                    {isCurrent && (
+                                                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+                                                            Active
+                                                        </span>
+                                                    )}
+                                                </div>
+                                                <p className="text-xl font-bold text-foreground">
+                                                    ₹{plan.displayTotalInr.toLocaleString('en-IN')}
+                                                    <span className="text-xs font-normal text-muted-foreground">
+                                                        /{plan.billingCycle === 'yearly' ? 'yr' : 'mo'}
+                                                    </span>
+                                                </p>
+                                                <ul className="space-y-1 pt-2 text-xs text-muted-foreground">
+                                                    <li className="flex items-center gap-1.5">
+                                                        <Check size={12} className="text-primary" />
+                                                        Unlimited simulations
+                                                    </li>
+                                                    <li className="flex items-center gap-1.5">
+                                                        <Check size={12} className="text-primary" />
+                                                        Up to {plan.maxSeats} team seats
+                                                    </li>
+                                                    <li className="flex items-center gap-1.5">
+                                                        <Check size={12} className="text-primary" />
+                                                        {Math.round(plan.monthlyTokenQuota / 1_000_000)}M monthly tokens
+                                                    </li>
+                                                </ul>
+                                            </div>
+                                            <button
+                                                type="button"
+                                                disabled={Boolean(checkingOutPlan) || isCurrent}
+                                                onClick={() => handleSubscribe(plan)}
+                                                className="mt-4 w-full rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:opacity-60"
+                                            >
+                                                {isCurrent ? 'Current Plan' : isBusy ? 'Processing...' : `Subscribe ${plan.subscriptionPlan}`}
+                                            </button>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </CardContent>
+                </Card>
+
                 {/* Governance & Memory */}
                 <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
                     <Card>
@@ -166,35 +374,94 @@ export default function Settings() {
                     <Card>
                         <CardHeader className="border-b bg-white/5 pb-4">
                             <div className="flex items-center gap-2">
-                                <Database size={18} className="text-primary" />
+                                <Lock size={18} className="text-primary" />
                                 <div>
-                                    <CardTitle className="text-base">Memory Layer</CardTitle>
-                                    <CardDescription className="text-xs">Manage historical simulation data</CardDescription>
+                                    <CardTitle className="text-base">Customer Data Sharing &amp; Consent</CardTitle>
+                                    <CardDescription className="text-xs">
+                                        Explicit per-category consent enforced on the backend before AI or retrieval access
+                                    </CardDescription>
                                 </div>
                             </div>
                         </CardHeader>
-                        <CardContent className="space-y-4 pt-6">
-                            <div className="rounded-lg border border-white/10 bg-white/5 p-3">
-                                <div className="flex items-center justify-between">
-                                    <div>
-                                        <p className="text-sm font-semibold">Current State Memory</p>
-                                        <p className="text-xs text-muted-foreground">Active session cache (12 MB)</p>
+                        <CardContent className="space-y-3 pt-5">
+                            {consents.length === 0 ? (
+                                <p className="text-xs text-muted-foreground">Loading consent preferences...</p>
+                            ) : (
+                                consents.map((c) => (
+                                    <div key={c.category} className="flex items-start justify-between gap-3 rounded-lg border p-3">
+                                        <div>
+                                            <p className="text-xs font-semibold">{c.label}</p>
+                                            <p className="text-[11px] text-muted-foreground">{c.description}</p>
+                                            <p className="mt-1 text-[10px] text-slate-500">
+                                                {c.granted && c.grantedAt
+                                                    ? `Granted: ${new Date(c.grantedAt).toLocaleString()}`
+                                                    : c.revokedAt
+                                                      ? `Revoked: ${new Date(c.revokedAt).toLocaleString()}`
+                                                      : 'Not granted (denied by default)'}
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            disabled={consentBusy === c.category}
+                                            onClick={() => handleToggleConsent(c.category, !c.granted)}
+                                            className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-medium ${
+                                                c.granted
+                                                    ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                                                    : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
+                                            }`}
+                                        >
+                                            {consentBusy === c.category ? '...' : c.granted ? 'Granted' : 'Denied'}
+                                        </button>
                                     </div>
-                                    <button className="text-xs font-semibold text-red-600 hover:underline">Clear</button>
-                                </div>
-                            </div>
-                            <div className="rounded-lg border border-white/10 bg-white/5 p-3">
-                                <div className="flex items-center justify-between">
-                                    <div>
-                                        <p className="text-sm font-semibold">Historical Scenarios</p>
-                                        <p className="text-xs text-muted-foreground">24 saved permutations</p>
-                                    </div>
-                                    <button className="text-xs font-semibold text-primary hover:underline">Export</button>
-                                </div>
-                            </div>
+                                ))
+                            )}
                         </CardContent>
                     </Card>
                 </div>
+
+                {/* Irreversible Complete Customer Data Deletion */}
+                <Card className="border-red-200">
+                    <CardHeader className="border-b bg-red-50/50 pb-4">
+                        <div className="flex items-center gap-2">
+                            <Trash2 size={18} className="text-red-600" />
+                            <div>
+                                <CardTitle className="text-base text-red-700">Complete Customer Data Deletion</CardTitle>
+                                <CardDescription className="text-xs">
+                                    Permanently delete your Business DNA, uploaded files &amp; private storage objects, OAuth tokens, enterprise connector configs, competitor profiles, simulations, and consent records.
+                                </CardDescription>
+                            </div>
+                        </div>
+                    </CardHeader>
+                    <CardContent className="space-y-3 pt-5">
+                        <div className="flex flex-wrap items-center gap-3">
+                            <input
+                                type="text"
+                                value={deleteConfirmText}
+                                onChange={(e) => setDeleteConfirmText(e.target.value)}
+                                placeholder='Type "DELETE ALL MY DATA" to confirm'
+                                className="flex-1 rounded-md border border-red-200 px-3 py-2 text-xs focus:border-red-500 focus:outline-none"
+                            />
+                            <button
+                                type="button"
+                                disabled={deletingAll || deleteConfirmText.trim() !== 'DELETE ALL MY DATA'}
+                                onClick={handleDeleteAllData}
+                                className="rounded-md bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                            >
+                                {deletingAll ? 'Deleting...' : 'Delete All My Data'}
+                            </button>
+                        </div>
+                        {deletionResult && (
+                            <div className="rounded-md border bg-slate-50 p-3 text-xs">
+                                <div className="font-semibold">
+                                    Status: {deletionResult.status} — {deletionResult.message}
+                                </div>
+                                <pre className="mt-2 max-h-40 overflow-auto text-[11px]">
+                                    {JSON.stringify(deletionResult.details, null, 2)}
+                                </pre>
+                            </div>
+                        )}
+                    </CardContent>
+                </Card>
             </div>
         </div>
     );

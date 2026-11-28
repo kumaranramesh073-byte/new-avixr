@@ -5,6 +5,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { useState, useCallback, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import { RefreshCw, AlertTriangle, RotateCcw } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
@@ -51,10 +52,12 @@ const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3100/api';
 
 export default function MorningBriefing() {
     const { businessDNA, resetOnboarding, user } = useAuthStore();
+    const navigate = useNavigate();
     const [data, setData] = useState<SimulationResponse | null>(null);
     const [latestSim, setLatestSim] = useState<LatestSimulationSummary | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [freeLimitReached, setFreeLimitReached] = useState(false);
 
     useEffect(() => {
         let cancelled = false;
@@ -97,6 +100,7 @@ export default function MorningBriefing() {
         if (!params) return;
         setLoading(true);
         setError(null);
+        setFreeLimitReached(false);
         setData(null);
 
         try {
@@ -104,7 +108,14 @@ export default function MorningBriefing() {
                 method: 'POST', headers: await getAuthHeaders(),
                 body: JSON.stringify({ userParams: params }),
             });
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            if (!res.ok) {
+                const errJson = await res.json().catch(() => null);
+                if (res.status === 403 && errJson?.code === 'FREE_LIMIT_REACHED') {
+                    setFreeLimitReached(true);
+                    throw new Error(errJson.message || 'Your free simulation limit has been reached. Please upgrade your plan.');
+                }
+                throw new Error(errJson?.error || errJson?.message || `HTTP ${res.status}`);
+            }
             setData(await res.json() as SimulationResponse);
         } catch (err: any) {
             setError(err.message ?? 'Simulation failed');
@@ -163,11 +174,19 @@ export default function MorningBriefing() {
                 <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
                     className="glass glass-edge" style={{ borderRadius: 20, padding: '28px 32px', maxWidth: 440, textAlign: 'center' }}>
                     <AlertTriangle size={22} color="var(--qs-red)" style={{ margin: '0 auto 12px' }} />
-                    <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--qs-gray-900)' }}>Simulation interrupted</div>
+                    <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--qs-gray-900)' }}>
+                        {freeLimitReached ? 'Free simulation limit reached' : 'Simulation interrupted'}
+                    </div>
                     <div style={{ fontSize: 12.5, color: 'var(--qs-gray-500)', marginTop: 6, marginBottom: 18 }}>{error}</div>
-                    <button onClick={runSimulation} className="btn btn-primary" style={{ margin: '0 auto' }}>
-                        <RefreshCw size={13} /> Retry
-                    </button>
+                    {freeLimitReached ? (
+                        <button onClick={() => navigate('/settings')} className="btn btn-primary" style={{ margin: '0 auto' }}>
+                            Upgrade Plan
+                        </button>
+                    ) : (
+                        <button onClick={runSimulation} className="btn btn-primary" style={{ margin: '0 auto' }}>
+                            <RefreshCw size={13} /> Retry
+                        </button>
+                    )}
                 </motion.div>
             </div>
         );
