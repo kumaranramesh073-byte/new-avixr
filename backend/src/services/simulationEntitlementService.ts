@@ -91,7 +91,11 @@ const fallbackCompletedKeys = new Set<string>();
 
 function isRpcMissing(error: { code?: string; message?: string } | null): boolean {
     if (!error) return false;
-    return error.code === 'PGRST202' || /could not find the function|does not exist/i.test(error.message || '');
+    return (
+        error.code === 'PGRST202' ||
+        error.code === '42702' ||
+        /could not find the function|does not exist|is ambiguous/i.test(error.message || '')
+    );
 }
 
 export function createSupabaseEntitlementStore(): EntitlementStore {
