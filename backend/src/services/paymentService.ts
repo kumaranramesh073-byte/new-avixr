@@ -77,6 +77,7 @@ export interface PaymentRepository {
     insertTransaction(input: {
         organizationId: string;
         userId: string;
+        orderId: string;
         amountInr: number;
         amountPaise: number;
         currency: string;
@@ -182,7 +183,7 @@ export function createSupabasePaymentRepository(): PaymentRepository {
                 organization_id: input.organizationId,
                 user_id: input.userId,
                 provider: 'razorpay',
-                order_id: null,
+                order_id: input.orderId,
                 payment_id: null,
                 amount: input.amountInr,
                 currency: input.currency,
@@ -630,9 +631,39 @@ export function createPaymentService(deps: PaymentServiceDeps = {}) {
             // Razorpay receipt max length is 40 chars
             const receipt = `qs_${crypto.randomUUID().replace(/-/g, '').slice(0, 28)}`;
 
+            // 1. Create Razorpay order FIRST so `order_id` is always non-null before DB insert
+            let rzpOrder;
+            try {
+                rzpOrder = await gateway.createOrder({
+                    amount: plan.totalAmountPaise,
+                    currency: plan.currency,
+                    receipt,
+                    notes: {
+                        organization_id: organizationId,
+                        plan_code: plan.code,
+                        idempotency_key: idempotencyKey,
+                    },
+                });
+
+                if (!rzpOrder?.id) {
+                    throw new Error('Razorpay returned empty order id');
+                }
+            } catch (err) {
+                const safeMsg = sanitizeErrorMessage(err);
+                logPaymentEvent('error', 'order_creation_failed', {
+                    requestId,
+                    organizationId,
+                    error: safeMsg,
+                });
+                if (err instanceof PaymentServiceError) throw err;
+                throw new PaymentServiceError(502, 'RAZORPAY_ORDER_FAILED', 'Unable to create Razorpay payment order right now.');
+            }
+
+            // 2. Persist transaction with the non-null Razorpay `order_id`
             const tx = await repo.insertTransaction({
                 organizationId,
                 userId,
+                orderId: rzpOrder.id,
                 amountInr: plan.displayTotalInr,
                 amountPaise: plan.totalAmountPaise,
                 currency: plan.currency,
@@ -646,61 +677,23 @@ export function createPaymentService(deps: PaymentServiceDeps = {}) {
                     requestId,
                     authoritativeAmountPaise: plan.totalAmountPaise,
                     authoritativeAmountInr: plan.displayTotalInr,
+                    razorpayOrderStatus: rzpOrder.status,
                 },
             });
 
-            try {
-                const rzpOrder = await gateway.createOrder({
-                    amount: plan.totalAmountPaise,
-                    currency: plan.currency,
-                    receipt,
-                    notes: {
-                        internal_tx_id: tx.id,
-                        organization_id: organizationId,
-                        plan_code: plan.code,
-                    },
-                });
+            logPaymentEvent('info', 'order_created', {
+                requestId,
+                txId: tx.id,
+                orderId: rzpOrder.id,
+                organizationId,
+                planCode: plan.code,
+                amountPaise: plan.totalAmountPaise,
+            });
 
-                if (!rzpOrder?.id) {
-                    throw new Error('Razorpay returned empty order id');
-                }
-
-                const bound = await repo.attachRazorpayOrderId(tx.id, rzpOrder.id, {
-                    razorpayOrderStatus: rzpOrder.status,
-                });
-
-                logPaymentEvent('info', 'order_created', {
-                    requestId,
-                    txId: bound.id,
-                    orderId: rzpOrder.id,
-                    organizationId,
-                    planCode: plan.code,
-                    amountPaise: plan.totalAmountPaise,
-                });
-
-                return {
-                    idempotentReplay: false,
-                    order: toSafeOrderSummary(bound, gateway.keyId),
-                };
-            } catch (err) {
-                const safeMsg = sanitizeErrorMessage(err);
-                await repo.transitionStatus({
-                    txId: tx.id,
-                    expectedCurrentStatuses: ['created'],
-                    nextStatus: 'failed',
-                    errorMessage: safeMsg,
-                }).catch(() => {});
-
-                logPaymentEvent('error', 'order_creation_failed', {
-                    requestId,
-                    txId: tx.id,
-                    organizationId,
-                    error: safeMsg,
-                });
-
-                if (err instanceof PaymentServiceError) throw err;
-                throw new PaymentServiceError(502, 'RAZORPAY_ORDER_FAILED', 'Unable to create Razorpay payment order right now.');
-            }
+            return {
+                idempotentReplay: false,
+                order: toSafeOrderSummary(tx, gateway.keyId),
+            };
         },
 
         async verifyCheckoutPayment(params: {

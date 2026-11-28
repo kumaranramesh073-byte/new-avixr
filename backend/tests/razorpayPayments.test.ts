@@ -88,7 +88,7 @@ function createInMemoryRepo() {
                 organization_id: input.organizationId,
                 user_id: input.userId,
                 provider: 'razorpay',
-                order_id: null,
+                order_id: input.orderId,
                 payment_id: null,
                 amount: input.amountInr,
                 currency: input.currency,
@@ -568,7 +568,7 @@ test('13-14,18: Database failure, Razorpay API failure, and HTTP route auth/raw-
     const gwFail = createMockGateway({ failCreateOrder: true });
     const svcFail = createPaymentService({ repo: store.repo, getGateway: () => gwFail.adapter });
 
-    // 14. Razorpay API failure marks tx failed & hides internal secret in client error
+    // 14. Razorpay API failure does not persist null order_id row & hides internal secret in client error
     await assert.rejects(
         () => svcFail.createOrder({ requestId: 'r-rzpfail', organizationId: 'org-1', userId: 'u1', planCode: 'basic_monthly' }),
         (e: any) =>
@@ -576,7 +576,7 @@ test('13-14,18: Database failure, Razorpay API failure, and HTTP route auth/raw-
             e.httpStatus === 502 &&
             !e.message.includes(MOCK_SECRET)
     );
-    assert.equal(store.txs[0].status, 'failed');
+    assert.equal(store.txs.length, 0);
 
     // 13. Database insert failure handled cleanly
     store.setFailOnInsert(true);
