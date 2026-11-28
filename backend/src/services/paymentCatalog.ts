@@ -23,7 +23,8 @@ export interface ServerPricingPlan {
         | 'pro_monthly'
         | 'basic_yearly'
         | 'plus_yearly'
-        | 'pro_yearly';
+        | 'pro_yearly'
+        | 'test_1_inr';
     name: string;
     tier: TransactionTier;
     subscriptionPlan: SubscriptionPlanName;
@@ -88,6 +89,7 @@ export const SERVER_PRICING_PLANS: Record<ServerPricingPlan['code'], ServerPrici
     basic_yearly: buildPaidPlan('basic_yearly', 'Q-Simutron Basic (Yearly)', 'basic', 'Basic', 'yearly', 14990, 5, 25_000_000),
     plus_yearly: buildPaidPlan('plus_yearly', 'Q-Simutron Plus (Yearly)', 'plus', 'Plus', 'yearly', 19990, 10, 50_000_000),
     pro_yearly: buildPaidPlan('pro_yearly', 'Q-Simutron Pro (Yearly)', 'pro', 'Pro', 'yearly', 39990, 25, 150_000_000),
+    test_1_inr: buildPaidPlan('test_1_inr', 'Payment Gateway Testing Package', 'free', 'Free', 'monthly', 1, 1, 1_000_000),
 };
 
 export const SUPPORTED_CURRENCIES = new Set(['INR']);

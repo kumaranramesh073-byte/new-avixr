@@ -760,7 +760,8 @@ export interface PaymentPlanItem {
         | 'pro_monthly'
         | 'basic_yearly'
         | 'plus_yearly'
-        | 'pro_yearly';
+        | 'pro_yearly'
+        | 'test_1_inr';
     name: string;
     tier: 'basic' | 'plus' | 'pro' | string;
     subscriptionPlan: 'Basic' | 'Plus' | 'Pro' | string;

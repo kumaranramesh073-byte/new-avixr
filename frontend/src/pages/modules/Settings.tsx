@@ -28,6 +28,12 @@ export default function Settings() {
     const [plansLoading, setPlansLoading] = useState(true);
     const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
     const [checkingOutPlan, setCheckingOutPlan] = useState<string | null>(null);
+    const [paymentOutcome, setPaymentOutcome] = useState<{
+        status: 'success' | 'failed' | 'cancelled' | 'pending';
+        planName: string;
+        message: string;
+        plan?: PaymentPlanItem;
+    } | null>(null);
     const [consents, setConsents] = useState<ConsentPreferenceItem[]>([]);
     const [consentBusy, setConsentBusy] = useState<string | null>(null);
     const [deleteConfirmText, setDeleteConfirmText] = useState('');
@@ -56,10 +62,12 @@ export default function Settings() {
     const visiblePlans = plans
         .filter((p) => p.billingCycle === billingCycle && ['Basic', 'Plus', 'Pro'].includes(p.subscriptionPlan))
         .slice(0, 3);
+    const testPackagePlan = plans.find((p) => p.code === 'test_1_inr') || null;
 
     const handleSubscribe = async (plan: PaymentPlanItem) => {
         if (checkingOutPlan) return;
         setCheckingOutPlan(plan.code);
+        setPaymentOutcome(null);
         try {
             const result = await executeRazorpayCheckoutFlow(
                 {
@@ -77,14 +85,38 @@ export default function Settings() {
             );
 
             if (result.status === 'activated') {
-                addToast(`${plan.subscriptionPlan} plan activated!`, 'success');
+                setPaymentOutcome({
+                    status: 'success',
+                    planName: plan.name,
+                    message: `${plan.name} payment verified and confirmed.`,
+                });
+                addToast(`${plan.name} activated!`, 'success');
             } else if (result.status === 'pending') {
+                setPaymentOutcome({
+                    status: 'pending',
+                    planName: plan.name,
+                    message: result.message,
+                    plan,
+                });
                 addToast(result.message, 'info');
             } else {
+                setPaymentOutcome({
+                    status: 'cancelled',
+                    planName: plan.name,
+                    message: 'Payment was cancelled. No charges were made.',
+                    plan,
+                });
                 addToast('Payment cancelled. No charges were made.', 'info');
             }
         } catch (err: any) {
-            addToast(err?.message || 'Payment checkout failed', 'error');
+            const msg = err?.message || 'Payment checkout failed';
+            setPaymentOutcome({
+                status: 'failed',
+                planName: plan.name,
+                message: msg,
+                plan,
+            });
+            addToast(msg, 'error');
         } finally {
             setCheckingOutPlan(null);
         }
@@ -332,6 +364,60 @@ export default function Settings() {
                                         </div>
                                     );
                                 })}
+                            </div>
+                        )}
+
+                        {testPackagePlan && (
+                            <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-dashed border-slate-300 bg-slate-50/70 p-4">
+                                <div>
+                                    <p className="text-sm font-bold text-foreground">{testPackagePlan.name}</p>
+                                    <p className="text-xs text-muted-foreground">
+                                        Temporary package for testing the Razorpay checkout integration.
+                                    </p>
+                                </div>
+                                <button
+                                    type="button"
+                                    disabled={Boolean(checkingOutPlan)}
+                                    onClick={() => handleSubscribe(testPackagePlan)}
+                                    className="rounded-md bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:opacity-60"
+                                >
+                                    {checkingOutPlan === testPackagePlan.code ? 'Processing...' : 'Buy Now – ₹1'}
+                                </button>
+                            </div>
+                        )}
+
+                        {paymentOutcome && (
+                            <div
+                                className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-xs ${
+                                    paymentOutcome.status === 'success'
+                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                                        : paymentOutcome.status === 'failed'
+                                          ? 'border-red-200 bg-red-50 text-red-900'
+                                          : 'border-amber-200 bg-amber-50 text-amber-900'
+                                }`}
+                            >
+                                <div>
+                                    <p className="font-bold">
+                                        {paymentOutcome.status === 'success'
+                                            ? `Payment Success — ${paymentOutcome.planName}`
+                                            : paymentOutcome.status === 'failed'
+                                              ? `Payment Failed — ${paymentOutcome.planName}`
+                                              : paymentOutcome.status === 'cancelled'
+                                                ? `Payment Cancelled — ${paymentOutcome.planName}`
+                                                : `Payment Pending — ${paymentOutcome.planName}`}
+                                    </p>
+                                    <p className="mt-0.5">{paymentOutcome.message}</p>
+                                </div>
+                                {(paymentOutcome.status === 'failed' || paymentOutcome.status === 'cancelled') && paymentOutcome.plan && (
+                                    <button
+                                        type="button"
+                                        disabled={Boolean(checkingOutPlan)}
+                                        onClick={() => handleSubscribe(paymentOutcome.plan!)}
+                                        className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary/90 disabled:opacity-60"
+                                    >
+                                        Retry Payment
+                                    </button>
+                                )}
                             </div>
                         )}
                     </CardContent>
