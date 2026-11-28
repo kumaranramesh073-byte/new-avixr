@@ -134,23 +134,38 @@ export const useAuthStore = create<AuthState>((set) => ({
             set({ user: null, businessDNA: null, onboardingComplete: false, entitlement: null, isLoading: false });
         });
 
-        supabase.auth.onAuthStateChange(async (_event, session) => {
+        supabase.auth.onAuthStateChange((_event, session) => {
             const sbUser = session?.user;
             if (!sbUser) {
                 set({ user: null, businessDNA: null, onboardingComplete: false, entitlement: null });
                 return;
             }
-
-            const [profile, ent] = await Promise.all([
-                fetchBackendProfile(),
-                getPaymentEntitlementApi().then(r => r.entitlement).catch(() => null),
-            ]);
-            set(state => ({
-                user: userFromSupabase(sbUser, profile?.role ?? state.user?.role, profile?.organizationId ?? state.user?.organizationId),
-                businessDNA: profile ? profile.dna : state.businessDNA,
-                onboardingComplete: profile ? profile.onboardingComplete : state.onboardingComplete,
-                entitlement: ent ?? state.entitlement,
-            }));
+            const token = session?.access_token;
+            setTimeout(async () => {
+                let profile: Awaited<ReturnType<typeof fetchBackendProfile>> = null;
+                if (token) {
+                    try {
+                        const res = await fetch(`${API_BASE}/auth/me`, {
+                            headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                            signal: AbortSignal.timeout(8000),
+                        });
+                        if (res.ok) {
+                            const p = await res.json();
+                            profile = {
+                                role: p.role === 'superadmin' || p.role === 'admin' ? p.role : 'user',
+                                organizationId: p.organizationId,
+                                dna: p.dna ?? null,
+                                onboardingComplete: !!p.onboardingComplete,
+                            };
+                        }
+                    } catch { /* non-fatal */ }
+                }
+                set(state => ({
+                    user: userFromSupabase(sbUser, profile?.role ?? state.user?.role, profile?.organizationId ?? state.user?.organizationId),
+                    businessDNA: profile ? profile.dna : state.businessDNA,
+                    onboardingComplete: profile ? profile.onboardingComplete : state.onboardingComplete,
+                }));
+            }, 0);
         });
     },
 
