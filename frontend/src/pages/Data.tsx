@@ -43,7 +43,7 @@ export default function Data() {
         const type = String(formData.get('type') || '').trim();
         const region = String(formData.get('region') || 'Custom').trim();
         try {
-            const created = await createDataSource({ name, type, region, status: 'disconnected' });
+            const created = await createDataSource({ name, type, region });
             const savedSource = created as unknown as DataSource;
             setSources([savedSource, ...sources.filter(s => s.configured !== false)]);
             setShowAddModal(false);

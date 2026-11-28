@@ -46,7 +46,9 @@ interface SimulationResponse {
 
 import { getAuthHeaders } from '../lib/authHeaders';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3100/api';
+const API_BASE =
+    import.meta.env.VITE_API_BASE ||
+    (import.meta.env.PROD ? 'https://new-avixr.onrender.com/api' : 'http://localhost:3100/api');
 
 // ─── Main component ───────────────────────────────────────────────────────────
 

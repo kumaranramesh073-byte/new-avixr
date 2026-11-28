@@ -6,8 +6,12 @@
 
 import { getAuthHeaders } from '../lib/authHeaders';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3100/api';
-const WS_BASE = import.meta.env.VITE_WS_BASE || 'ws://localhost:3100/ws';
+const API_BASE =
+    import.meta.env.VITE_API_BASE ||
+    (import.meta.env.PROD ? 'https://new-avixr.onrender.com/api' : 'http://localhost:3100/api');
+const WS_BASE =
+    import.meta.env.VITE_WS_BASE ||
+    (import.meta.env.PROD ? 'wss://new-avixr.onrender.com/ws' : 'ws://localhost:3100/ws');
 
 export { WS_BASE };
 

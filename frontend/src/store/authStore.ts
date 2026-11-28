@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { supabase } from '../lib/supabase';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { getAuthHeaders } from '../lib/authHeaders';
 import { getPaymentEntitlementApi, type OrganizationEntitlement } from '../api/client';
 
@@ -39,7 +39,9 @@ interface AuthState {
     refreshEntitlement: () => Promise<OrganizationEntitlement | null>;
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://localhost:3100/api';
+const API_BASE =
+    import.meta.env.VITE_API_BASE ||
+    (import.meta.env.PROD ? 'https://new-avixr.onrender.com/api' : 'http://localhost:3100/api');
 
 function userFromSupabase(
     sbUser: { id: string; email?: string; user_metadata?: Record<string, string> },
@@ -98,6 +100,10 @@ export const useAuthStore = create<AuthState>((set) => ({
     },
 
     initialize: () => {
+        if (!isSupabaseConfigured) {
+            set({ user: null, businessDNA: null, onboardingComplete: false, entitlement: null, isLoading: false });
+            return;
+        }
         supabase.auth.getSession().then(async ({ data }) => {
             const sbUser = data.session?.user;
             if (!sbUser) {
