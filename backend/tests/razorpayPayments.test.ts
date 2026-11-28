@@ -13,27 +13,36 @@ import {
     getServerPricingPlan,
     type PaymentStatus,
 } from '../src/services/paymentCatalog.js';
-import {
+
+// Set harmless local defaults before importing config/Supabase-backed modules if backend/.env is absent (e.g. CI / clean checkout)
+process.env.SUPABASE_URL ||= 'https://unit-test-placeholder.supabase.co';
+process.env.SUPABASE_SERVICE_ROLE_KEY ||= 'unit-test-service-key-placeholder-000000000000';
+
+const {
     verifyRazorpayCheckoutHmac,
     verifyRazorpayWebhookHmac,
-    type RazorpayGatewayAdapter,
-    type RazorpayPaymentEntity,
-} from '../src/services/razorpayClient.js';
-import {
+} = await import('../src/services/razorpayClient.js');
+type RazorpayGatewayAdapter = import('../src/services/razorpayClient.js').RazorpayGatewayAdapter;
+type RazorpayPaymentEntity = import('../src/services/razorpayClient.js').RazorpayPaymentEntity;
+
+const {
     createPaymentService,
     PaymentServiceError,
-    type PaymentRepository,
-    type PaymentTransactionRecord,
-    type WebhookEventRecord,
-} from '../src/services/paymentService.js';
-import {
+} = await import('../src/services/paymentService.js');
+type PaymentRepository = import('../src/services/paymentService.js').PaymentRepository;
+type PaymentTransactionRecord = import('../src/services/paymentService.js').PaymentTransactionRecord;
+type WebhookEventRecord = import('../src/services/paymentService.js').WebhookEventRecord;
+
+const {
     createSimulationEntitlementService,
     FreeLimitReachedError,
     MAX_FREE_SIMULATIONS,
-    type EntitlementStore,
-} from '../src/services/simulationEntitlementService.js';
-import { requireAuth } from '../src/middleware/auth.js';
-import { paymentsRouter, razorpayWebhookHandler, createPaymentsRouter } from '../src/routes/payments.js';
+} = await import('../src/services/simulationEntitlementService.js');
+type EntitlementStore = import('../src/services/simulationEntitlementService.js').EntitlementStore;
+
+const { requireAuth } = await import('../src/middleware/auth.js');
+const { paymentsRouter, razorpayWebhookHandler, createPaymentsRouter } = await import('../src/routes/payments.js');
+const { getRazorpayMode, validateRazorpayStartupConfig } = await import('../src/config.js');
 
 const MOCK_KEY_ID = 'rzp_live_mock_unit_key_id';
 const MOCK_SECRET = 'mock_unit_secret_only_never_live_12345';
@@ -922,4 +931,67 @@ test('Migration 006 Least-Privilege & Non-Destructive SQL Security Verification'
 
     // Future tables/sequences/functions protected via ALTER DEFAULT PRIVILEGES
     assert.ok(nonCommentSql.includes('ALTER DEFAULT PRIVILEGES'));
+});
+
+test('Deployment Readiness: Razorpay TEST MODE startup validation & server route wiring', () => {
+    const saved = {
+        keyId: process.env.RAZORPAY_KEY_ID,
+        keySecret: process.env.RAZORPAY_KEY_SECRET,
+        webhookSecret: process.env.RAZORPAY_WEBHOOK_SECRET,
+        strict: process.env.RAZORPAY_STRICT_STARTUP,
+        reqLive: process.env.RAZORPAY_REQUIRE_LIVE,
+    };
+
+    try {
+        // Test Mode allowed even when strictStartup=true unless RAZORPAY_REQUIRE_LIVE=true
+        process.env.RAZORPAY_KEY_ID = 'rzp_test_unit_mode_12345';
+        process.env.RAZORPAY_KEY_SECRET = 'mock_test_secret_12345';
+        process.env.RAZORPAY_WEBHOOK_SECRET = 'mock_test_webhook_12345';
+        process.env.RAZORPAY_STRICT_STARTUP = 'true';
+        process.env.RAZORPAY_REQUIRE_LIVE = 'false';
+
+        assert.equal(getRazorpayMode(), 'test');
+        assert.doesNotThrow(() => validateRazorpayStartupConfig());
+
+        // Strict Live Mode rejects rzp_test_*
+        process.env.RAZORPAY_REQUIRE_LIVE = 'true';
+        assert.throws(() => validateRazorpayStartupConfig(), /RAZORPAY_REQUIRE_LIVE=true/);
+
+        // Live Mode passes with RAZORPAY_REQUIRE_LIVE=true
+        process.env.RAZORPAY_KEY_ID = 'rzp_live_unit_mode_12345';
+        assert.equal(getRazorpayMode(), 'live');
+        assert.doesNotThrow(() => validateRazorpayStartupConfig());
+
+        // Invalid prefix fails when strictStartup=true
+        process.env.RAZORPAY_KEY_ID = 'invalid_prefix_12345';
+        assert.equal(getRazorpayMode(), 'invalid');
+        assert.throws(() => validateRazorpayStartupConfig(), /Invalid RAZORPAY_KEY_ID prefix/);
+    } finally {
+        const restore = (k: string, v: string | undefined) => {
+            if (v === undefined) delete process.env[k];
+            else process.env[k] = v;
+        };
+        restore('RAZORPAY_KEY_ID', saved.keyId);
+        restore('RAZORPAY_KEY_SECRET', saved.keySecret);
+        restore('RAZORPAY_WEBHOOK_SECRET', saved.webhookSecret);
+        restore('RAZORPAY_STRICT_STARTUP', saved.strict);
+        restore('RAZORPAY_REQUIRE_LIVE', saved.reqLive);
+    }
+
+    // Verify server.ts registers raw-body webhook before express.json() and mounts /api/payments
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const serverSrc = fs.readFileSync(path.resolve(here, '../src/server.ts'), 'utf8');
+    const pkgJson = JSON.parse(fs.readFileSync(path.resolve(here, '../package.json'), 'utf8'));
+    const sessionsSrc = fs.readFileSync(path.resolve(here, '../src/routes/sessions.ts'), 'utf8');
+    const simulateSrc = fs.readFileSync(path.resolve(here, '../src/routes/simulate.ts'), 'utf8');
+
+    assert.ok(pkgJson.dependencies?.razorpay, 'package.json must declare razorpay dependency');
+    assert.ok(serverSrc.includes('validateRazorpayStartupConfig()'), 'server.ts must validate Razorpay config');
+    const webhookIdx = serverSrc.indexOf("app.post('/api/payments/webhook'");
+    const jsonIdx = serverSrc.indexOf('app.use(express.json');
+    assert.ok(webhookIdx > -1 && jsonIdx > webhookIdx, 'Webhook raw-body route must precede express.json()');
+    assert.ok(serverSrc.includes("express.raw("), 'Webhook must use express.raw middleware');
+    assert.ok(serverSrc.includes("app.use('/api/payments', requireAuth, paymentsRouter)"), 'Payments router must be mounted with requireAuth');
+    assert.ok(sessionsSrc.includes('defaultEntitlementService'), 'sessions.ts must enforce free-simulation entitlement');
+    assert.ok(simulateSrc.includes('defaultEntitlementService'), 'simulate.ts must enforce free-simulation entitlement');
 });

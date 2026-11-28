@@ -10,7 +10,7 @@
         "dev": "nodemon --exec tsx src/server.ts",
         "start": "node dist/server.js",
         "build": "tsc",
-        "test": "tsx --test tests/change1.test.ts"
+        "test": "tsx --test tests/change1.test.ts tests/razorpayPayments.test.ts"
     },
     "dependencies": {
         "@anthropic-ai/sdk": "^0.78.0",
@@ -22,6 +22,7 @@
         "morgan": "^1.10.0",
         "openai": "^6.25.0",
         "pg": "^8.19.0",
+        "razorpay": "^2.9.8",
         "uuid": "^9.0.1",
         "ws": "^8.18.0"
     },

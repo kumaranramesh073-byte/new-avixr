@@ -19,6 +19,10 @@ import {
     getOrganizationPlan,
     logAgentActivity,
 } from '../services/userContext.js';
+import {
+    defaultEntitlementService,
+    FreeLimitReachedError,
+} from '../services/simulationEntitlementService.js';
 
 export const simulateRouter = Router();
 
@@ -101,6 +105,25 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
 
     const startTime = Date.now();
     const orgPlan = await getOrganizationPlan(organizationId);
+
+    let slot;
+    try {
+        slot = await defaultEntitlementService.assertAndReserveFreeSlot({
+            organizationId,
+            userId,
+            requestKey: req.header('idempotency-key') || undefined,
+            sourceEndpoint: 'POST /api/sessions/simulate-morning',
+        });
+    } catch (limitErr) {
+        if (limitErr instanceof FreeLimitReachedError) {
+            return res.status(403).json({
+                success: false,
+                code: limitErr.code,
+                message: limitErr.message,
+            });
+        }
+        return res.status(500).json({ error: 'Failed to verify simulation entitlement' });
+    }
 
     try {
         const companyTag = userParams.companyName ? `${userParams.companyName} ` : '';
@@ -210,9 +233,11 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
         }
 
         if (simErr) {
+            await slot.release();
             console.error('[Simulate] Failed to persist simulation:', simErr.message);
             return res.status(500).json({ error: `Simulation generated but database persistence failed: ${simErr.message}` });
         }
+        await slot.complete();
         if (simRow?.id) {
             response.simulation_id = simRow.id;
         }
@@ -273,6 +298,7 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
 
         return res.json(response);
     } catch (err: any) {
+        await slot.release();
         const latencyMs = Date.now() - startTime;
         await logAgentActivity({
             agentType: 'OCT_Simulator',

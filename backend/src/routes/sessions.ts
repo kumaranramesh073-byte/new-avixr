@@ -19,6 +19,10 @@ import {
     logAgentActivity,
     saveAgentOutput,
 } from '../services/userContext.js';
+import {
+    defaultEntitlementService,
+    FreeLimitReachedError,
+} from '../services/simulationEntitlementService.js';
 
 // Agents — Original
 import { generateOrchestrationPlan } from '../agents/orchestrator.js';
@@ -55,6 +59,20 @@ sessionsRouter.post('/', async (req: Request, res: Response) => {
 
     const userId = req.userId!;
     const organizationId = req.organizationId!;
+
+    try {
+        await defaultEntitlementService.assertCanStartSimulation(organizationId, userId);
+    } catch (limitErr) {
+        if (limitErr instanceof FreeLimitReachedError) {
+            return res.status(403).json({
+                success: false,
+                code: limitErr.code,
+                message: limitErr.message,
+            });
+        }
+        return res.status(500).json({ error: 'Failed to verify simulation entitlement' });
+    }
+
     const sessionId = uuidv4();
 
     try {
@@ -178,6 +196,25 @@ sessionsRouter.post('/:id/execute', async (req: Request, res: Response) => {
     if (session.status === 'done') return res.status(409).json({ error: 'Session already completed' });
 
     const steps = (session.plan as OrchestrationPlan).steps;
+
+    let slot;
+    try {
+        slot = await defaultEntitlementService.assertAndReserveFreeSlot({
+            organizationId,
+            userId,
+            requestKey: `session_${session.id}`,
+            sourceEndpoint: 'POST /api/sessions/:id/execute',
+        });
+    } catch (limitErr) {
+        if (limitErr instanceof FreeLimitReachedError) {
+            return res.status(403).json({
+                success: false,
+                code: limitErr.code,
+                message: limitErr.message,
+            });
+        }
+        return res.status(500).json({ error: 'Failed to verify simulation entitlement' });
+    }
 
     await db.updateSessionStatus(session.id, 'executing', 5, 0);
     res.json({ message: 'Execution started', sessionId: session.id });
@@ -343,9 +380,14 @@ sessionsRouter.post('/:id/execute', async (req: Request, res: Response) => {
                 data_classification: 'AI_SIMULATION',
             });
             if (simErr && (simErr.code === 'PGRST204' || /column .* does not exist/i.test(simErr.message))) {
-                await supabaseAdmin.from('simulations').insert(simInsert);
+                const { error: fbErr } = await supabaseAdmin.from('simulations').insert(simInsert);
+                if (!fbErr) await slot.complete();
+                else await slot.release();
             } else if (simErr) {
+                await slot.release();
                 console.error('[Sessions] Failed to persist orchestrated simulation:', simErr.message);
+            } else {
+                await slot.complete();
             }
 
             broadcast(session.id, 'session_done', {
@@ -367,12 +409,14 @@ sessionsRouter.post('/:id/execute', async (req: Request, res: Response) => {
                 timestamp: Date.now(),
             });
         } catch (engineErr) {
+            await slot.release();
             console.error('[Pipeline] Engine post-processing failed:', engineErr);
             broadcast(session.id, 'session_done', { totalSteps: steps.length });
         }
 
         await db.completeSession(session.id);
     })().catch(async (err) => {
+        await slot.release();
         console.error('[Execute] Fatal execution error:', err);
         await db.markSessionError(session.id);
         broadcastError(session.id, 'Orchestration execution failed unexpectedly.');

@@ -8,7 +8,7 @@ import http from 'http';
 import express from 'express';
 import cors from 'cors';
 import morgan from 'morgan';
-import { config } from './config.js';
+import { config, validateRazorpayStartupConfig } from './config.js';
 import { authRouter } from './routes/auth.js';
 import { dnaRouter } from './routes/dna.js';
 import { newsRouter } from './routes/news.js';
@@ -19,6 +19,7 @@ import { resourcesRouter } from './routes/resources.js';
 import { agentsRouter } from './routes/agents.js';
 import { researchRouter } from './routes/research.js';
 import { monitoringRouter } from './routes/monitoring.js';
+import { paymentsRouter, razorpayWebhookHandler } from './routes/payments.js';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -27,6 +28,8 @@ import { requireAuth, requireAdmin } from './middleware/auth.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+validateRazorpayStartupConfig();
 
 const app = express();
 
@@ -39,9 +42,12 @@ app.use(cors({
             /\.vercel\.app$/.test(new URL(origin).hostname);
         return allowed ? callback(null, true) : callback(new Error(`CORS: origin ${origin} not allowed`));
     },
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Request-Id'],
 }));
+
+// Raw request body MUST be preserved before express.json() for Razorpay webhook HMAC verification
+app.post('/api/payments/webhook', express.raw({ type: 'application/json', limit: '1mb' }), razorpayWebhookHandler);
 
 app.use(express.json({ limit: '2mb' }));
 app.use(morgan('dev'));
@@ -75,6 +81,7 @@ app.use('/api/agents', requireAuth, agentsRouter);
 app.use('/api', requireAuth, resourcesRouter);
 app.use('/api/research', requireAuth, researchRouter);
 app.use('/api/monitoring', requireAuth, requireAdmin, monitoringRouter);
+app.use('/api/payments', requireAuth, paymentsRouter);
 
 // ─── SPA Fallback ────────────────────────────────────────────────────────────
 
