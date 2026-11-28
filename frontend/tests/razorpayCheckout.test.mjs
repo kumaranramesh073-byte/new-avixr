@@ -213,3 +213,61 @@ test('Razorpay Checkout prefill populates name, email, and contact when availabl
         contact: undefined,
     });
 });
+
+
+function makeJwt(expSeconds) {
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url');
+    const payload = Buffer.from(JSON.stringify({ sub: 'user-1', exp: expSeconds })).toString('base64url');
+    return `${header}.${payload}.sig`;
+}
+
+function withMockLocalStorage(initial = {}) {
+    const store = new Map(Object.entries(initial));
+    globalThis.localStorage = {
+        get length() { return store.size; },
+        key(i) { return Array.from(store.keys())[i] ?? null; },
+        getItem(k) { return store.has(k) ? store.get(k) : null; },
+        setItem(k, v) { store.set(k, String(v)); },
+        removeItem(k) { store.delete(k); },
+        clear() { store.clear(); },
+    };
+    globalThis.window = { localStorage: globalThis.localStorage };
+    return store;
+}
+
+test('readStoredSession returns valid non-expired session and rejects expired token', async () => {
+    const { readFileSync, writeFileSync } = await import('node:fs');
+    writeFileSync(new URL('../.tmp-test-dist/lib/supabase.js', import.meta.url), 'export const supabase = {};\n');
+    const ahUrl = new URL('../.tmp-test-dist/lib/authHeaders.js', import.meta.url);
+    writeFileSync(ahUrl, readFileSync(ahUrl, 'utf8').replace("'./supabase'", "'./supabase.js'"));
+    const { readStoredSession, clearStoredSession } = await import('../.tmp-test-dist/lib/authHeaders.js');
+    const futureExp = Math.floor(Date.now() / 1000) + 3600;
+    const validToken = makeJwt(futureExp);
+    const store = withMockLocalStorage({
+        'sb-proj-auth-token': JSON.stringify({
+            access_token: validToken,
+            expires_at: futureExp,
+            user: { id: 'user-1', email: 'test@example.com' },
+        }),
+    });
+
+    const session = readStoredSession();
+    assert.equal(session?.accessToken, validToken);
+    assert.equal(session?.user?.id, 'user-1');
+
+    // Expired token is rejected
+    const pastExp = Math.floor(Date.now() / 1000) - 60;
+    store.set('sb-proj-auth-token', JSON.stringify({
+        access_token: makeJwt(pastExp),
+        expires_at: pastExp,
+        user: { id: 'user-1', email: 'test@example.com' },
+    }));
+    assert.equal(readStoredSession(), null);
+
+    // clearStoredSession removes sb-*-auth-token keys
+    store.set('sb-proj-auth-token', JSON.stringify({ access_token: validToken }));
+    store.set('unrelated-key', 'keep');
+    clearStoredSession();
+    assert.equal(store.has('sb-proj-auth-token'), false);
+    assert.equal(store.get('unrelated-key'), 'keep');
+});
