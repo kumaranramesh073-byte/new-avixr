@@ -129,14 +129,15 @@ export async function executeRazorpayCheckoutFlow(
     });
 
     const { order } = orderRes;
-    assertRazorpayKeyId(order.razorpayKeyId);
+    const resolvedKeyId = order.keyId || order.razorpayKeyId || '';
+    assertRazorpayKeyId(resolvedKeyId);
 
     const RazorpayCtor = await (deps.loadSdk ?? loadRazorpayCheckoutSdk)();
 
     const paymentPayload = await new Promise<RazorpaySuccessPayload | null>((resolve, reject) => {
         let settled = false;
         const rzp = new RazorpayCtor({
-            key: order.razorpayKeyId,
+            key: resolvedKeyId,
             amount: order.amountPaise,
             currency: order.currency,
             name: 'Q-Simutron',

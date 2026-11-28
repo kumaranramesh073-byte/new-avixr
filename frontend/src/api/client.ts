@@ -789,9 +789,11 @@ export interface OrganizationEntitlement {
 export interface CreateOrderResponse {
     idempotentReplay: boolean;
     order: {
-        id: string;
+        id?: string;
+        internalOrderId?: string;
         razorpayOrderId: string;
-        razorpayKeyId: string;
+        keyId?: string;
+        razorpayKeyId?: string;
         amountPaise: number;
         amount: number;
         currency: string;
