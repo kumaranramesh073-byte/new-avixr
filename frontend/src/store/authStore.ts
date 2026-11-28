@@ -158,15 +158,29 @@ export const useAuthStore = create<AuthState>((set) => ({
         const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw new Error(error.message);
         if (!data.user) throw new Error('No user returned');
-        const [profile, ent] = await Promise.all([
-            fetchBackendProfile(),
-            getPaymentEntitlementApi().then(r => r.entitlement).catch(() => null),
-        ]);
+        const token = data.session?.access_token;
+        let profile: Awaited<ReturnType<typeof fetchBackendProfile>> = null;
+        if (token) {
+            try {
+                const res = await fetch(`${API_BASE}/auth/me`, {
+                    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                    signal: AbortSignal.timeout(8000),
+                });
+                if (res.ok) {
+                    const p = await res.json();
+                    profile = {
+                        role: p.role === 'superadmin' || p.role === 'admin' ? p.role : 'user',
+                        organizationId: p.organizationId,
+                        dna: p.dna ?? null,
+                        onboardingComplete: !!p.onboardingComplete,
+                    };
+                }
+            } catch { /* non-fatal */ }
+        }
         set({
             user: userFromSupabase(data.user, profile?.role, profile?.organizationId),
             businessDNA: profile?.dna ?? null,
             onboardingComplete: !!profile?.onboardingComplete,
-            entitlement: ent,
         });
     },
 
