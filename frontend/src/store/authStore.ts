@@ -125,6 +125,8 @@ export const useAuthStore = create<AuthState>((set) => ({
                 entitlement: ent,
                 isLoading: false,
             });
+        }).catch(() => {
+            set({ user: null, businessDNA: null, onboardingComplete: false, entitlement: null, isLoading: false });
         });
 
         supabase.auth.onAuthStateChange(async (_event, session) => {
