@@ -160,12 +160,77 @@ export interface DataSource {
   id?: string;
   name: string;
   type: string;
+  sourceType?: string;
+  protocol?: string;
+  sdkOrApi?: string;
   records: string;
-  status: 'Connected' | 'Syncing' | 'Error' | 'Disconnected';
+  status:
+    | 'Connected'
+    | 'Not Connected'
+    | 'Not Configured'
+    | 'Authentication Failed'
+    | 'Connection Failed'
+    | 'Disconnected'
+    | 'Syncing'
+    | 'Error';
   health: number;
   lastSync: string;
   region: string;
+  host?: string | null;
+  port?: number | null;
+  databaseName?: string | null;
+  schemaName?: string | null;
+  warehouse?: string | null;
+  username?: string | null;
+  errorMessage?: string | null;
   configured?: boolean;
+}
+
+export interface ConnectorCatalogField {
+  key: string;
+  label: string;
+  target: 'host' | 'port' | 'databaseName' | 'schemaName' | 'warehouse' | 'username' | 'credential';
+  secret?: boolean;
+  placeholder?: string;
+}
+
+export interface ConnectorCatalogEntry {
+  type: string;
+  name: string;
+  category: string;
+  protocol: string;
+  sdkOrApi: string;
+  authMethods: string[];
+  defaultPort?: number;
+  requiredConfigFields: ConnectorCatalogField[];
+  envVars: string[];
+}
+
+export interface ConnectorTestResult {
+  connected: boolean;
+  status: string;
+  source: string;
+  protocol: string;
+  latencyMs: number;
+  serverInfo?: Record<string, unknown>;
+  recordCount?: number;
+  missingRequirements?: string[];
+  error?: string;
+}
+
+export interface ConnectorQueryResult {
+  connected: boolean;
+  retrieved: boolean;
+  status: string;
+  source: string;
+  protocol: string;
+  latencyMs: number;
+  columns?: string[];
+  rows: Record<string, unknown>[];
+  rowCount: number;
+  summary: string;
+  missingRequirements?: string[];
+  error?: string;
 }
 
 // ─── ML Model ─────────────────────────────────────────────────────────────
