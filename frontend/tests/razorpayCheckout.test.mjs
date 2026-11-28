@@ -154,3 +154,62 @@ test('Successful payment verifies with backend and refreshes entitlement', async
     assert.equal(refreshCalled, true);
     assert.equal(res.entitlement?.plan, 'Basic');
 });
+
+test('Razorpay Checkout prefill populates name, email, and contact when available', async () => {
+    let capturedOpts = null;
+
+    class MockRazorpayPrefill {
+        constructor(opts) {
+            capturedOpts = opts;
+        }
+        on() {}
+        open() {
+            this.opts?.modal?.ondismiss?.();
+            capturedOpts.modal.ondismiss();
+        }
+    }
+
+    await executeRazorpayCheckoutFlow(
+        {
+            planCode: 'basic_monthly',
+            expectedAmountPaise: 149900,
+            planName: 'Basic',
+            userName: 'Alice Founder',
+            userEmail: 'alice@example.com',
+            userPhone: '+919876543210',
+        },
+        {
+            createOrder: async () => makeOrder('rzp_live_abc123'),
+            verifyPayment: async () => ({ verified: true, alreadyProcessed: false, status: 'captured' }),
+            refreshEntitlement: async () => null,
+            loadSdk: async () => MockRazorpayPrefill,
+        }
+    );
+
+    assert.deepEqual(capturedOpts.prefill, {
+        name: 'Alice Founder',
+        email: 'alice@example.com',
+        contact: '+919876543210',
+    });
+
+    await executeRazorpayCheckoutFlow(
+        {
+            planCode: 'basic_monthly',
+            expectedAmountPaise: 149900,
+            planName: 'Basic',
+            userEmail: 'alice@example.com',
+        },
+        {
+            createOrder: async () => makeOrder('rzp_live_abc123'),
+            verifyPayment: async () => ({ verified: true, alreadyProcessed: false, status: 'captured' }),
+            refreshEntitlement: async () => null,
+            loadSdk: async () => MockRazorpayPrefill,
+        }
+    );
+
+    assert.deepEqual(capturedOpts.prefill, {
+        name: undefined,
+        email: 'alice@example.com',
+        contact: undefined,
+    });
+});

@@ -117,6 +117,7 @@ export async function executeRazorpayCheckoutFlow(
         planName: string;
         userEmail?: string;
         userName?: string;
+        userPhone?: string;
         idempotencyKey?: string;
     },
     deps: CheckoutDeps
@@ -146,6 +147,7 @@ export async function executeRazorpayCheckoutFlow(
             prefill: {
                 name: params.userName || undefined,
                 email: params.userEmail || undefined,
+                contact: params.userPhone || undefined,
             },
             theme: {
                 color: '#0f172a',

@@ -8,6 +8,7 @@ export type UserRole = 'admin' | 'superadmin' | 'user';
 export interface AuthUser {
     email: string;
     displayName: string;
+    phone?: string;
     uid: string;
     role: UserRole;
     organizationId?: string;
@@ -44,16 +45,18 @@ const API_BASE =
     (import.meta.env.PROD ? 'https://new-avixr.onrender.com/api' : 'http://localhost:3100/api');
 
 function userFromSupabase(
-    sbUser: { id: string; email?: string; user_metadata?: Record<string, string> },
+    sbUser: { id: string; email?: string; phone?: string; user_metadata?: Record<string, string> },
     serverRole?: UserRole,
     organizationId?: string
 ): AuthUser {
     const email = sbUser.email ?? '';
     const meta = sbUser.user_metadata ?? {};
+    const phone = (sbUser.phone || meta.phone || '').trim() || undefined;
     return {
         uid: sbUser.id,
         email,
         displayName: meta.full_name || meta.name || email.split('@')[0],
+        phone,
         // NEVER derive admin role from email text — only from verified backend/DB user_profiles.role
         role: serverRole ?? 'user',
         organizationId,

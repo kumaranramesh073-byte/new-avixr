@@ -53,7 +53,7 @@ const API_BASE =
 // ─── Main component ───────────────────────────────────────────────────────────
 
 export default function MorningBriefing() {
-    const { businessDNA, resetOnboarding, user } = useAuthStore();
+    const { businessDNA, resetOnboarding, user, entitlement, refreshEntitlement } = useAuthStore();
     const navigate = useNavigate();
     const [data, setData] = useState<SimulationResponse | null>(null);
     const [latestSim, setLatestSim] = useState<LatestSimulationSummary | null>(null);
@@ -75,8 +75,9 @@ export default function MorningBriefing() {
                 }
             } catch { /* ignore */ }
         })();
+        refreshEntitlement().catch(() => {});
         return () => { cancelled = true; };
-    }, []);
+    }, [refreshEntitlement]);
 
     // Build userParams shape from simplified BusinessDNA
     const buildParams = useCallback(() => {
@@ -123,8 +124,9 @@ export default function MorningBriefing() {
             setError(err.message ?? 'Simulation failed');
         } finally {
             setLoading(false);
+            refreshEntitlement().catch(() => {});
         }
-    }, [buildParams]);
+    }, [buildParams, refreshEntitlement]);
 
     if (!businessDNA) {
         return (
@@ -189,6 +191,25 @@ export default function MorningBriefing() {
                             <RefreshCw size={13} /> Retry
                         </button>
                     )}
+                </motion.div>
+            </div>
+        );
+    }
+
+    // ── LOCKED (3/3 Free Simulations Used) ──────────────────────────────────
+    if (!data && !loading && entitlement && !entitlement.isPaidPlan && entitlement.freeRemaining <= 0) {
+        return (
+            <div style={{ minHeight: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+                <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}
+                    className="glass glass-edge" style={{ borderRadius: 20, padding: '28px 32px', maxWidth: 440, textAlign: 'center' }}>
+                    <AlertTriangle size={22} color="var(--qs-red)" style={{ margin: '0 auto 12px' }} />
+                    <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--qs-gray-900)' }}>Free simulation limit reached</div>
+                    <div style={{ fontSize: 12.5, color: 'var(--qs-gray-500)', marginTop: 6, marginBottom: 18 }}>
+                        0 of {entitlement.freeLimit} free simulations remaining. Subscribe to a plan to continue running simulations.
+                    </div>
+                    <button onClick={() => navigate('/settings')} className="btn btn-primary" style={{ margin: '0 auto' }}>
+                        Upgrade Plan
+                    </button>
                 </motion.div>
             </div>
         );

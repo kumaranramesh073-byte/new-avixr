@@ -76,6 +76,7 @@ export default function Settings() {
                     planName: plan.name,
                     userEmail: user?.email,
                     userName: user?.displayName,
+                    userPhone: user?.phone,
                 },
                 {
                     createOrder: createPaymentOrderApi,
