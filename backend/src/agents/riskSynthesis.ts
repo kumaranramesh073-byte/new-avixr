@@ -4,8 +4,13 @@
    severity heat-maps, and mitigation playbooks with residual risk scoring.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { callClaude } from '../groq.js';
+import { callClaude, parseJSON } from '../groq.js';
 import { generateMap } from '../tools/geospatialTool.js';
+import {
+    assessFmeaRegister,
+    type FmeaAssessmentProposal,
+    type FmeaRegisterSummary,
+} from '../utils/fmea.js';
 import type { OrchestrationStep, ApplicationDataObject } from '../agentTypes.js';
 import type { DataSourceType } from '../dataFabric/index.js';
 
@@ -33,8 +38,13 @@ MANDATORY REPORT STRUCTURE (Deep Research Mode):
 MANDATORY OUTPUT RULES:
 - Use Professional, verbose, and clinical language.
 - Provide tables, bullet points, and numbered lists for readability within sections.
-- For every risk, compute RISK PRIORITY NUMBER (RPN) = Severity × Likelihood × Detectability.
-- Present a massive RISK REGISTER table.
+- For every failure mode, propose standardized FMEA ratings on the 1-10 integer scale:
+  * Severity (S, 1-10): higher = greater impact.
+  * Occurrence (O, 1-10): higher = more likely/frequent.
+  * Detection (D, 1-10): higher = HARDER to detect before impact (1 = certain early detection, 10 = undetectable).
+  * Do NOT compute RPN yourself; the backend calculates RPN = S x O x D (1-1000) deterministically.
+- If proposing structured FMEA items, append a JSON block with {"fmea_items": [{"failureMode","failureEffect","potentialCause","severity","severityRationale","occurrence","occurrenceRationale","detection","detectionRationale"}]} at the end of your report.
+- Present a comprehensive RISK REGISTER table.
 - End with an EXPLICIT RISK POSTURE ASSESSMENT.
 
 You are NOT an optimist. You are PROFESSIONALLY PARANOID. If something can fail, document it in exhaustive detail.`;
@@ -54,7 +64,8 @@ export async function executeRiskSynthesis(
             `Enterprise query: "${query}"\nStep objective: "${step.title}" — ${step.description}\nExecute deep research and output a comprehensive 15+ page report with all requested sections.`,
             4000
         );
-        content = { summary: text };
+        const fmea = extractAndAssessRiskFmea(text);
+        content = { summary: text, fmea };
     }
 
     return {
@@ -63,4 +74,30 @@ export async function executeRiskSynthesis(
         properties: { agent: "RiskSynthesis" },
         data: content
     };
+}
+
+
+/**
+ * Extracts untrusted `fmea_items` proposals from RiskSynthesis LLM output
+ * and computes standardized FMEA RPNs deterministically via `assessFmeaRegister`.
+ */
+export function extractAndAssessRiskFmea(text: string): FmeaRegisterSummary {
+    if (typeof text !== 'string' || !text.trim()) {
+        return assessFmeaRegister(null);
+    }
+
+    const fencedMatches = [...text.matchAll(/```json\s*([\s\S]*?)```/gi)];
+    for (const match of fencedMatches.reverse()) {
+        const parsed = parseJSON<{ fmea_items?: FmeaAssessmentProposal[] } | null>(match[1], null);
+        if (parsed && Array.isArray(parsed.fmea_items)) {
+            return assessFmeaRegister(parsed.fmea_items);
+        }
+    }
+
+    const direct = parseJSON<{ fmea_items?: FmeaAssessmentProposal[] } | null>(text, null);
+    if (direct && Array.isArray(direct.fmea_items)) {
+        return assessFmeaRegister(direct.fmea_items);
+    }
+
+    return assessFmeaRegister(null);
 }
