@@ -10,8 +10,8 @@
         "dev": "nodemon --exec tsx src/server.ts",
         "start": "node dist/server.js",
         "build": "tsc",
-        "test": "tsx --test tests/change1.test.ts tests/razorpayPayments.test.ts tests/accuracyNoFakeData.test.ts tests/math.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts",
-        "test:coverage": "node --experimental-test-coverage --import tsx --test tests/math.test.ts tests/accuracyNoFakeData.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts"
+        "test": "tsx --test tests/change1.test.ts tests/razorpayPayments.test.ts tests/accuracyNoFakeData.test.ts tests/math.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts tests/enterpriseConnectorFoundation.test.ts tests/snowflakeConnector.test.ts",
+        "test:coverage": "node --experimental-test-coverage --import tsx --test tests/math.test.ts tests/accuracyNoFakeData.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts tests/enterpriseConnectorFoundation.test.ts tests/snowflakeConnector.test.ts"
     },
     "dependencies": {
         "@anthropic-ai/sdk": "^0.78.0",
@@ -24,6 +24,7 @@
         "openai": "^6.25.0",
         "pg": "^8.19.0",
         "razorpay": "^2.9.8",
+        "snowflake-sdk": "^3.4.1",
         "uuid": "^9.0.1",
         "ws": "^8.18.0"
     },
@@ -33,6 +34,7 @@
         "@types/morgan": "^1.9.9",
         "@types/node": "^20.11.5",
         "@types/pg": "^8.16.0",
+        "@types/snowflake-sdk": "^1.6.24",
         "@types/uuid": "^9.0.8",
         "@types/ws": "^8.5.12",
         "nodemon": "^3.1.0",
