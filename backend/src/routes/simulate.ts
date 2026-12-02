@@ -29,6 +29,10 @@ import {
     runMorningUncertaintySimulation,
     type MorningUncertaintyAnalysis,
 } from '../engines/monteCarloEngine.js';
+import {
+    verifyMorningSimulation,
+    type CriticVerificationReport,
+} from '../services/criticVerifier.js';
 
 export const simulateRouter = Router();
 
@@ -76,6 +80,7 @@ interface SimulationResponse {
     company_name: string;
     generated_at: string;
     uncertainty_analysis?: MorningUncertaintyAnalysis;
+    verification_report?: CriticVerificationReport;
 }
 
 // POST /api/sessions/simulate-morning
@@ -184,6 +189,36 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
               })
             : runMorningUncertaintySimulation(null);
 
+        let verification_report: CriticVerificationReport;
+        try {
+            verification_report = verifyMorningSimulation({
+                bloomberg: bloombergOutput,
+                blackrock: blackrockOutput,
+                vanguard: vanguardOutput,
+                composites: {
+                    competitor_threat,
+                    volatility_index,
+                    market_score,
+                },
+            });
+        } catch (verifyErr: any) {
+            verification_report = {
+                available: false,
+                verifiedAt: new Date().toISOString(),
+                summary: {
+                    totalClaims: 0,
+                    verifiedCount: 0,
+                    partiallyVerifiedCount: 0,
+                    unsupportedCount: 0,
+                    contradictoryCount: 0,
+                    unverifiableCount: 0,
+                },
+                results: [],
+                crossAgentContradictions: [],
+                limitations: [`Critic verification unavailable: ${verifyErr?.message || 'unknown error'}`],
+            };
+        }
+
         const companyName = userParams.companyName || `${userParams.industry} Co.`;
         const generatedAt = new Date().toISOString();
 
@@ -194,6 +229,7 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
             competitor_threat,
             volatility_index,
             uncertainty_analysis,
+            verification_report,
             bloomberg_output: {
                 headline: bloombergOutput.headline,
                 threats: bloombergOutput.threats,
