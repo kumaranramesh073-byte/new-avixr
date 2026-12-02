@@ -37,6 +37,11 @@ import {
     buildProvenanceFromCitations,
     type EvidenceProvenanceRecord,
 } from '../utils/provenance.js';
+import {
+    evaluateBacktestSuite,
+    type BacktestCalibrationReport,
+    type BacktestObservationInput,
+} from '../utils/backtesting.js';
 
 export const simulateRouter = Router();
 
@@ -86,6 +91,7 @@ interface SimulationResponse {
     uncertainty_analysis?: MorningUncertaintyAnalysis;
     verification_report?: CriticVerificationReport;
     provenance_records?: EvidenceProvenanceRecord[];
+    calibration_report?: BacktestCalibrationReport;
 }
 
 // POST /api/sessions/simulate-morning
@@ -239,6 +245,54 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
         const companyName = userParams.companyName || `${userParams.industry} Co.`;
         const generatedAt = new Date().toISOString();
 
+        let calibration_report: BacktestCalibrationReport | undefined;
+        const rawBacktestObs = (req.body as { backtestObservations?: unknown })?.backtestObservations;
+        if (Array.isArray(rawBacktestObs)) {
+            try {
+                calibration_report = evaluateBacktestSuite(
+                    rawBacktestObs as BacktestObservationInput[],
+                    {
+                        evaluatedAt: generatedAt,
+                        observationOrigin: 'caller_supplied',
+                    }
+                );
+            } catch (calErr: any) {
+                calibration_report = {
+                    available: false,
+                    calibrationStatus: 'UNAVAILABLE',
+                    observationOrigin: 'caller_supplied',
+                    minRequiredSamples: 3,
+                    totalObservations: rawBacktestObs.length,
+                    evaluatedCount: 0,
+                    excludedCount: rawBacktestObs.length,
+                    evaluatedAt: generatedAt,
+                    metricKey: null,
+                    unit: null,
+                    scope: null,
+                    metrics: {
+                        sampleSize: 0,
+                        mae: null,
+                        mse: null,
+                        rmse: null,
+                        meanSignedError: null,
+                        mape: null,
+                        zeroDenominatorCount: 0,
+                        unit: null,
+                        isConfidenceScore: false,
+                        formulas: {
+                            mae: '(1 / n) * sum(|forecast_i - actual_i|)',
+                            mse: '(1 / n) * sum((forecast_i - actual_i)^2)',
+                            rmse: 'sqrt(MSE)',
+                            meanSignedError: '(1 / n) * sum(forecast_i - actual_i)',
+                            mape: '(100 / k) * sum(|forecast_i - actual_i| / |actual_i|) for actual_i != 0',
+                        },
+                    },
+                    evaluations: [],
+                    limitations: [`Backtest calibration unavailable: ${calErr?.message || 'unknown error'}`],
+                };
+            }
+        }
+
         const response: SimulationResponse = {
             is_simulated: true,
             data_classification: 'AI_SIMULATION',
@@ -248,6 +302,7 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
             uncertainty_analysis,
             verification_report,
             provenance_records,
+            ...(calibration_report ? { calibration_report } : {}),
             bloomberg_output: {
                 headline: bloombergOutput.headline,
                 threats: bloombergOutput.threats,
