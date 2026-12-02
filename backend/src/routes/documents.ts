@@ -10,10 +10,14 @@ import multer from 'multer';
 import {
     DEFAULT_MAX_DOCUMENT_BYTES,
     DocumentAuditLogger,
+    DocumentEmbeddingService,
     DocumentIngestionService,
+    OpenAICompatibleEmbeddingProvider,
+    SemanticRetrievalService,
     StructuredDocumentError,
     SupabaseDocumentAuditSink,
     SupabaseDocumentMetadataStore,
+    SupabasePgvectorStore,
     SupabasePrivateStorageAdapter,
     checkOcrHealth,
     type DocumentErrorCode,
@@ -36,6 +40,9 @@ function mapDocErrorStatus(code: DocumentErrorCode): number {
         case 'CORRUPTED_OR_ENCRYPTED':
         case 'ZIP_BOMB_DETECTED':
             return 400;
+        case 'EMBEDDING_UNAVAILABLE':
+            return 503;
+        case 'EMBEDDING_FAILED':
         case 'PROCESSING_FAILED':
         case 'STORAGE_FAILED':
         default:
@@ -78,12 +85,46 @@ export function createDefaultDocumentIngestionService(): DocumentIngestionServic
     });
 }
 
+export interface DocumentRouterRagDependencies {
+    embeddingService?: DocumentEmbeddingService;
+    retrievalService?: SemanticRetrievalService;
+}
+
+export function createDefaultRagDependencies(): Required<DocumentRouterRagDependencies> {
+    const store = new SupabaseDocumentMetadataStore();
+    const storage = new SupabasePrivateStorageAdapter();
+    const vectorStore = new SupabasePgvectorStore();
+    const embeddingProvider = new OpenAICompatibleEmbeddingProvider();
+    const auditLogger = new DocumentAuditLogger(new SupabaseDocumentAuditSink());
+
+    return {
+        embeddingService: new DocumentEmbeddingService({
+            store,
+            storage,
+            vectorStore,
+            embeddingProvider,
+            auditLogger,
+        }),
+        retrievalService: new SemanticRetrievalService({
+            vectorStore,
+            embeddingProvider,
+            auditLogger,
+        }),
+    };
+}
+
 export function createDocumentsRouter(
     injectedService?: DocumentIngestionService,
-    maxBytes = DEFAULT_MAX_DOCUMENT_BYTES
+    maxBytes = DEFAULT_MAX_DOCUMENT_BYTES,
+    ragDeps?: DocumentRouterRagDependencies
 ): Router {
     const router = Router();
     const service = injectedService ?? createDefaultDocumentIngestionService();
+    const defaultRag = !ragDeps?.embeddingService || !ragDeps?.retrievalService
+        ? createDefaultRagDependencies()
+        : null;
+    const embeddingService = ragDeps?.embeddingService ?? defaultRag!.embeddingService;
+    const retrievalService = ragDeps?.retrievalService ?? defaultRag!.retrievalService;
     const upload = multer({
         storage: multer.memoryStorage(),
         limits: { fileSize: maxBytes, files: 1 },
@@ -146,6 +187,48 @@ export function createDocumentsRouter(
         }
     });
 
+    // GET /api/documents/health/embeddings — Report embedding provider readiness (no secrets)
+    router.get('/health/embeddings', async (req: Request, res: Response) => {
+        try {
+            extractDocTenant(req);
+            const embeddings = await embeddingService.checkHealth();
+            res.status(embeddings.available ? 200 : 503).json({ embeddings });
+        } catch (err) {
+            handleDocError(res, err);
+        }
+    });
+
+    // POST /api/documents/search — Tenant-isolated semantic search & optional RAG context assembly
+    router.post('/search', async (req: Request, res: Response) => {
+        try {
+            const tenant = extractDocTenant(req);
+            const body = req.body ?? {};
+            const searchResult = await retrievalService.search(
+                {
+                    query: body.query,
+                    topK: body.topK,
+                    similarityThreshold: body.similarityThreshold,
+                    documentIds: body.documentIds,
+                },
+                tenant
+            );
+            const assembledContext =
+                body.assembleContext === true
+                    ? retrievalService.assembleContext(searchResult.matches, {
+                          maxContextChars: body.maxContextChars,
+                          maxChunks: body.maxChunks,
+                      })
+                    : undefined;
+
+            res.json({
+                ...searchResult,
+                ...(assembledContext ? { assembledContext } : {}),
+            });
+        } catch (err) {
+            handleDocError(res, err);
+        }
+    });
+
     // GET /api/documents
     router.get('/', async (req: Request, res: Response) => {
         try {
@@ -197,11 +280,74 @@ export function createDocumentsRouter(
         }
     });
 
+    // GET /api/documents/:id/embeddings — Embedding status summary
+    router.get('/:id/embeddings', async (req: Request, res: Response) => {
+        try {
+            const tenant = extractDocTenant(req);
+            const status = await embeddingService.getEmbeddingStatus(
+                String(req.params.id),
+                tenant
+            );
+            res.json({ embedding: status });
+        } catch (err) {
+            handleDocError(res, err);
+        }
+    });
+
+    // POST /api/documents/:id/embeddings — Trigger or retry embedding generation
+    router.post('/:id/embeddings', async (req: Request, res: Response) => {
+        try {
+            const tenant = extractDocTenant(req);
+            const result = await embeddingService.embedDocument(String(req.params.id), tenant, {
+                force: req.body?.force === true,
+            });
+            res.json({
+                document: result.document,
+                chunkCount: result.chunkCount,
+                embeddingModel: result.embeddingModel,
+                embeddingDimensions: result.embeddingDimensions,
+                deduplicated: result.deduplicated,
+                truncated: result.truncated,
+            });
+        } catch (err) {
+            handleDocError(res, err);
+        }
+    });
+
+    // GET /api/documents/:id/chunks — Chunk source references & metadata
+    router.get('/:id/chunks', async (req: Request, res: Response) => {
+        try {
+            const tenant = extractDocTenant(req);
+            const documentId = String(req.params.id);
+            const chunks = await embeddingService.getDocumentChunks(documentId, tenant);
+            res.json({
+                documentId,
+                chunks: chunks.map((c) => ({
+                    chunkId: c.chunkId,
+                    chunkIndex: c.chunkIndex,
+                    tokenEstimate: c.tokenEstimate,
+                    pageNumber: c.pageNumber,
+                    sectionReference: c.sectionReference,
+                    sourceMetadata: c.sourceMetadata,
+                    embeddingModel: c.embeddingModel,
+                    documentVersion: c.documentVersion,
+                })),
+                count: chunks.length,
+            });
+        } catch (err) {
+            handleDocError(res, err);
+        }
+    });
+
     // DELETE /api/documents/:id
     router.delete('/:id', async (req: Request, res: Response) => {
         try {
             const tenant = extractDocTenant(req);
-            const deleted = await service.deleteDocument(String(req.params.id), tenant);
+            const documentId = String(req.params.id);
+            if (ragDeps?.embeddingService) {
+                await ragDeps.embeddingService.deleteDocumentEmbeddings(documentId, tenant);
+            }
+            const deleted = await service.deleteDocument(documentId, tenant);
             res.json({ deleted });
         } catch (err) {
             handleDocError(res, err);

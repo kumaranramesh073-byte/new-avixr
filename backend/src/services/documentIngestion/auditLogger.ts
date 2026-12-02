@@ -14,7 +14,11 @@ export type DocumentAuditEventType =
     | 'processing_failed'
     | 'document_downloaded'
     | 'document_deleted'
-    | 'authorization_failure';
+    | 'authorization_failure'
+    | 'embedding_started'
+    | 'embedding_completed'
+    | 'embedding_failed'
+    | 'semantic_search_executed';
 
 export interface DocumentAuditEvent {
     eventType: DocumentAuditEventType;

@@ -38,6 +38,18 @@ function rowToDocRecord(row: Record<string, unknown>): DocumentMetadataRecord {
             typeof row.processing_error === 'string' ? row.processing_error : null,
         sectionCount: Number(row.section_count ?? 0),
         characterCount: Number(row.character_count ?? 0),
+        embeddingStatus: (row.embedding_status as DocumentMetadataRecord['embeddingStatus']) ?? 'pending',
+        embeddingError:
+            typeof row.embedding_error === 'string' ? row.embedding_error : null,
+        embeddingModel:
+            typeof row.embedding_model === 'string' ? row.embedding_model : null,
+        embeddingDimensions:
+            typeof row.embedding_dimensions === 'number' ? row.embedding_dimensions : null,
+        chunkCount: typeof row.chunk_count === 'number' ? row.chunk_count : 0,
+        documentVersion:
+            typeof row.document_version === 'string' ? row.document_version : null,
+        embeddedAt:
+            typeof row.embedded_at === 'string' ? row.embedded_at : null,
         provenance: row.provenance as DocumentMetadataRecord['provenance'],
         createdAt: String(row.created_at),
         updatedAt: String(row.updated_at),
@@ -157,6 +169,13 @@ export class SupabaseDocumentMetadataStore implements DocumentMetadataStore {
             processing_error: record.processingError,
             section_count: record.sectionCount,
             character_count: record.characterCount,
+            embedding_status: record.embeddingStatus ?? 'pending',
+            embedding_error: record.embeddingError ?? null,
+            embedding_model: record.embeddingModel ?? null,
+            embedding_dimensions: record.embeddingDimensions ?? null,
+            chunk_count: record.chunkCount ?? 0,
+            document_version: record.documentVersion ?? record.contentSha256,
+            embedded_at: record.embeddedAt ?? null,
             provenance: record.provenance,
             created_at: record.createdAt,
             updated_at: record.updatedAt,

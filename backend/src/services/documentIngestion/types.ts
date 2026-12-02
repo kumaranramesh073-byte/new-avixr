@@ -14,6 +14,12 @@ export type DocumentProcessingStatus =
     | 'completed'
     | 'failed';
 
+export type DocumentEmbeddingStatus =
+    | 'pending'
+    | 'processing'
+    | 'completed'
+    | 'failed';
+
 export type DocumentErrorCode =
     | 'UNAUTHORIZED'
     | 'CROSS_TENANT_DENIED'
@@ -24,7 +30,9 @@ export type DocumentErrorCode =
     | 'ZIP_BOMB_DETECTED'
     | 'NOT_FOUND'
     | 'PROCESSING_FAILED'
-    | 'STORAGE_FAILED';
+    | 'STORAGE_FAILED'
+    | 'EMBEDDING_FAILED'
+    | 'EMBEDDING_UNAVAILABLE';
 
 export interface DocumentTenantContext {
     organizationId: string;
@@ -48,6 +56,13 @@ export interface DocumentMetadataRecord {
     processingError: string | null;
     sectionCount: number;
     characterCount: number;
+    embeddingStatus?: DocumentEmbeddingStatus;
+    embeddingError?: string | null;
+    embeddingModel?: string | null;
+    embeddingDimensions?: number | null;
+    chunkCount?: number;
+    documentVersion?: string | null;
+    embeddedAt?: string | null;
     provenance: EvidenceProvenanceRecord;
     createdAt: string;
     updatedAt: string;

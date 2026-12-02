@@ -5,3 +5,8 @@ export * from './extractor.js';
 export * from './auditLogger.js';
 export * from './supabaseDocumentStore.js';
 export * from './service.js';
+export * from './chunker.js';
+export * from './embeddingProvider.js';
+export * from './vectorStore.js';
+export * from './embeddingService.js';
+export * from './ragService.js';
