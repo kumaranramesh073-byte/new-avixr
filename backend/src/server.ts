@@ -22,6 +22,7 @@ import { monitoringRouter } from './routes/monitoring.js';
 import { paymentsRouter, razorpayWebhookHandler } from './routes/payments.js';
 import { privacyConsentRouter } from './routes/privacyConsent.js';
 import { enterpriseConnectorsRouter } from './routes/enterpriseConnectors.js';
+import { documentsRouter } from './routes/documents.js';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -86,6 +87,7 @@ app.use('/api/monitoring', requireAuth, requireAdmin, monitoringRouter);
 app.use('/api/payments', requireAuth, paymentsRouter);
 app.use('/api/privacy', requireAuth, privacyConsentRouter);
 app.use('/api/enterprise-connectors', requireAuth, enterpriseConnectorsRouter);
+app.use('/api/documents', requireAuth, documentsRouter);
 
 // ─── SPA Fallback ────────────────────────────────────────────────────────────
 
