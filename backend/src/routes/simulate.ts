@@ -42,6 +42,12 @@ import {
     type BacktestCalibrationReport,
     type BacktestObservationInput,
 } from '../utils/backtesting.js';
+import {
+    fetchFinancialSnapshot,
+    formatFinancialContext,
+    type FinancialCompanySnapshot,
+    type FinancialProviderName,
+} from '../services/financialData/index.js';
 
 export const simulateRouter = Router();
 
@@ -92,6 +98,7 @@ interface SimulationResponse {
     verification_report?: CriticVerificationReport;
     provenance_records?: EvidenceProvenanceRecord[];
     calibration_report?: BacktestCalibrationReport;
+    financial_data?: FinancialCompanySnapshot;
 }
 
 // POST /api/sessions/simulate-morning
@@ -172,6 +179,31 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
                     .join('\n\n---\n\n');
             } catch (searchErr: any) {
                 console.warn('[Simulate] Search failed, proceeding with LLM synthesis only:', searchErr.message);
+            }
+        }
+
+        let financial_data: FinancialCompanySnapshot | undefined;
+        const requestedSymbol =
+            (req.body as { symbol?: unknown; userParams?: { symbol?: unknown } })?.symbol ??
+            (req.body as { userParams?: { symbol?: unknown } })?.userParams?.symbol;
+        if (typeof requestedSymbol === 'string' && requestedSymbol.trim()) {
+            try {
+                const rawProvider = (req.body as { financialProvider?: unknown })?.financialProvider;
+                const provider: FinancialProviderName | 'auto' =
+                    rawProvider === 'finnhub' || rawProvider === 'alpha_vantage' ? rawProvider : 'auto';
+                financial_data = await fetchFinancialSnapshot({
+                    symbol: requestedSymbol,
+                    provider,
+                });
+                const finContext = formatFinancialContext(financial_data);
+                publicDataContext = publicDataContext
+                    ? `${publicDataContext}\n\n---\n\n${finContext}`
+                    : finContext;
+                if (financial_data.provenanceRecords.length > 0) {
+                    provenance_records = [...provenance_records, ...financial_data.provenanceRecords];
+                }
+            } catch (finErr: any) {
+                console.warn('[Simulate] Financial data lookup failed safely:', finErr?.message || finErr);
             }
         }
 
@@ -303,6 +335,7 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
             verification_report,
             provenance_records,
             ...(calibration_report ? { calibration_report } : {}),
+            ...(financial_data ? { financial_data } : {}),
             bloomberg_output: {
                 headline: bloombergOutput.headline,
                 threats: bloombergOutput.threats,

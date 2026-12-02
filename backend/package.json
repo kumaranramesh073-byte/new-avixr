@@ -10,8 +10,8 @@
         "dev": "nodemon --exec tsx src/server.ts",
         "start": "node dist/server.js",
         "build": "tsc",
-        "test": "tsx --test tests/change1.test.ts tests/razorpayPayments.test.ts tests/accuracyNoFakeData.test.ts tests/math.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts",
-        "test:coverage": "node --experimental-test-coverage --import tsx --test tests/math.test.ts tests/accuracyNoFakeData.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts"
+        "test": "tsx --test tests/change1.test.ts tests/razorpayPayments.test.ts tests/accuracyNoFakeData.test.ts tests/math.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts",
+        "test:coverage": "node --experimental-test-coverage --import tsx --test tests/math.test.ts tests/accuracyNoFakeData.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts"
     },
     "dependencies": {
         "@anthropic-ai/sdk": "^0.78.0",
