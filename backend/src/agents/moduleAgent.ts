@@ -130,7 +130,7 @@ Team Size: ${userParams.teamSize || userParams.companySize || ''}
 Strategic Goals: ${userParams.goals || userParams.priority || ''}
 
 PUBLIC MARKET INTELLIGENCE:
-${publicDataContext || 'No live feed — use your industry knowledge to produce specific, realistic intelligence for this exact company.'}
+${publicDataContext || 'No live web intelligence was retrieved. Do NOT invent news events, financial figures, competitor moves, or confidence scores. Distinguish verified facts from assumptions, and return empty arrays or 0 confidence where evidence is unavailable.'}
 
 Produce your ${persona.title} assessment for ${company}. Return the JSON.`;
 
@@ -196,34 +196,23 @@ Produce your ${persona.title} assessment for ${company}. Return the JSON.`;
     return out;
 }
 
-// ─── Fallback helper (keeps persona fallbacks terse) ───────────────────────
+// ─── Insufficient-data fallback helper ─────────────────────────────────────
 export function baseFallback(
     module: string, title: string, company: string,
     over: Partial<StandardModuleOutput>
 ): StandardModuleOutput {
     return {
         module, title, company_name: company,
-        executive_summary: `${title} analysis for ${company} is operating on synthesized intelligence while the live model is unavailable. Core signals remain within expected ranges; review the recommendations below and re-run for a live read.`,
-        kpis: [
-            { label: 'Composite Score', value: 62, unit: '/100', trend: 'up', delta: '+4pts', confidence: 70 },
-            { label: 'Risk Level', value: 48, unit: '/100', trend: 'flat', delta: 'Stable', confidence: 65 },
-            { label: 'Momentum', value: 55, unit: '/100', trend: 'up', delta: '+6pts', confidence: 68 },
-            { label: 'Confidence', value: 72, unit: '/100', trend: 'up', delta: '+2pts', confidence: 72 },
-        ],
-        why_it_matters: [
-            { signal: 'Composite Score 62', why: 'Mixed signals across the sector', impact: 'Stable but watch for downside', recommended_action: 'Re-run with live data for precision' },
-        ],
-        root_cause: [{ factor: 'Market conditions', pct: 50 }, { factor: 'Internal execution', pct: 30 }, { factor: 'Competitive pressure', pct: 20 }],
-        alerts: [{ severity: 'medium', title: 'Live model temporarily unavailable', probability: 100, timeline: 'now', impact: 'Showing synthesized baseline' }],
-        opportunities: [{ title: 'Re-run for live intelligence', potential: 80, note: 'Live model produces company-specific, real-named insights' }],
-        recommendations: [{ priority: 'medium', action: 'Re-run the simulation', impact: 'Live, specific analysis', roi: 'n/a', complexity: 'low' }],
-        scenarios: [
-            { name: 'Best Case', revenue_impact: '+10%', risk_index: 35, market_share: '+3%', note: 'Favourable conditions hold', recommended: false },
-            { name: 'Base Case', revenue_impact: '+4%', risk_index: 50, market_share: 'Stable', note: 'Expected trajectory', recommended: true },
-            { name: 'Worst Case', revenue_impact: '-8%', risk_index: 72, market_share: '-4%', note: 'Downside materialises', recommended: false },
-        ],
-        ripple_mermaid: `graph LR\n  A[Market Signal]:::warn --> B[${company}]\n  B --> C[Outcome]:::safe\n  classDef warn fill:#eab308,color:#000\n  classDef safe fill:#22c55e,color:#fff`,
-        confidence: { overall: 70, data_quality: 65, signal_strength: 60, scenario_stability: 68 },
+        executive_summary: `${title} could not generate live intelligence for ${company} because the LLM service or live data feed is currently unavailable. No synthetic metrics or forecasts were generated.`,
+        kpis: [],
+        why_it_matters: [],
+        root_cause: [],
+        alerts: [{ severity: 'medium', title: 'Insufficient data — live model unavailable', probability: 0, timeline: 'now', impact: 'No verified signals or forecasts available until live model responds.' }],
+        opportunities: [],
+        recommendations: [],
+        scenarios: [],
+        ripple_mermaid: '',
+        confidence: { overall: 0, data_quality: 0, signal_strength: 0, scenario_stability: 0 },
         charts: {},
         generated_at: new Date().toISOString(),
         ...over,

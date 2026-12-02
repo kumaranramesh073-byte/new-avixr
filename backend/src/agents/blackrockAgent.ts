@@ -72,33 +72,18 @@ ${bloombergOutput.threats.map(t => `  [${t.severity.toUpperCase()}] ${t.signal}`
 Bloomberg Summary: ${bloombergOutput.raw_summary}
 
 RAW MARKET DATA:
-${publicDataContext || 'No live data — use Bloomberg report and industry parameters.'}
+${publicDataContext || 'No live market data was retrieved — base risk analysis strictly on the Bloomberg report and stated parameters, and note missing market data.'}
 
 Perform your full Aladdin risk analysis. Generate the RPN, ripple effects, and the Mermaid causal graph.`;
 
-    let raw = '';
-    try {
-        raw = await callGroq(BLACKROCK_SYSTEM, userPrompt, 2000);
-    } catch (err: any) {
-        console.warn(`[BlackRock Agent] LLM call failed (${err.message}) — using fallback.`);
+    const raw = await callGroq(BLACKROCK_SYSTEM, userPrompt, 2000);
+    const parsed = parseJSON<BlackRockOutput | null>(raw, null as unknown as BlackRockOutput);
+    if (!parsed || typeof parsed.rpn !== 'number') {
+        throw new Error('BlackRock Agent returned invalid or empty JSON response');
     }
 
-    const fallback: BlackRockOutput = {
-        rpn: 68,
-        risk_category: 'HIGH EXPOSURE',
-        ripple_effects: [
-            `Competitor aggression in ${userParams.industry} creates pricing pressure cascading to margin compression`,
-            `Talent migration risk increases as competitor raises compensation benchmarks`,
-            `Customer acquisition costs rise as competitive spend intensifies in the market`,
-            `Supply chain partners may reprioritize capacity allocation toward better-funded rivals`,
-        ],
-        capital_recommendation: `Given the elevated RPN, Aladdin recommends shifting 15-20% of discretionary budget from growth to defensive R&D and customer retention. Increase monitoring cadence on ${userParams.competitor} signals.`,
-        mermaid_graph_code: `graph TD\n    A[Competitor Move]:::danger --> B[Market Pricing Pressure]:::warn\n    B --> C[Margin Compression]:::danger\n    B --> D[Customer Acquisition Cost Rise]:::warn\n    C --> E[Reduce Headcount Risk]:::danger\n    D --> F[Revenue Growth Slowdown]:::warn\n    F --> G[Defensive Pivot Required]:::safe\n    classDef danger fill:#ef4444,color:#fff\n    classDef warn fill:#eab308,color:#000\n    classDef safe fill:#22c55e,color:#fff`,
-        raw_analysis: `Systemic risk elevated. Multi-vector threat from ${userParams.industry} competitor activity. Aladdin model indicates high correlation between current signals and prior market disruption patterns.`,
-    };
-
-    const parsed = parseJSON<BlackRockOutput>(raw, fallback);
-    parsed.rpn = Math.max(0, Math.min(100, parsed.rpn ?? 68));
+    parsed.rpn = Math.max(0, Math.min(100, parsed.rpn));
+    parsed.ripple_effects = Array.isArray(parsed.ripple_effects) ? parsed.ripple_effects : [];
 
     // Ensure mermaid code is clean (strip outer backtick blocks if present)
     if (parsed.mermaid_graph_code?.includes('```')) {

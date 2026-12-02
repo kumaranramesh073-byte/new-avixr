@@ -84,77 +84,44 @@ Company Size: ${userParams.companySize}
 Strategic Priority: ${userParams.priority}
 
 PUBLIC MARKET INTELLIGENCE:
-${publicDataContext || 'No live data — use your industry knowledge to name real supplier and competitor companies.'}
+${publicDataContext || 'No live market intelligence was retrieved. Do NOT invent supplier dependencies, competitor market shares, or financial projections. Return empty arrays for unverified fields.'}
 
-Map the full ecosystem for ${company}. Name real companies. Return the JSON.`;
+Map the ecosystem for ${company} using only verified facts and stated parameters. Return the JSON.`;
 
-    const ind = userParams.industry || 'the sector';
-    const fallback: EcosystemOutput = {
-        suppliers: [
-            { name: 'Amazon Web Services', category: 'Cloud Infrastructure', region: 'Global', dependency: 82, risk: 'high', note: 'Single-cloud concentration creates uptime and pricing exposure.' },
-            { name: 'Stripe', category: 'Payments', region: 'Global', dependency: 64, risk: 'medium', note: 'Core to revenue collection; fee changes hit margin directly.' },
-            { name: 'Salesforce', category: 'CRM / GTM', region: 'Global', dependency: 47, risk: 'low', note: 'Embedded in sales ops; switching cost high but stable vendor.' },
-            { name: 'Cloudflare', category: 'Edge / Security', region: 'Global', dependency: 38, risk: 'low', note: 'Resilient multi-region edge; low disruption risk.' },
-        ],
-        competitors: [
-            { name: 'Established Incumbent', positioning: `Market leader in ${ind}`, threat: 71, momentum: 'stable', recent_move: 'Expanded enterprise tier with aggressive discounting.', note: 'Brand and distribution moat; slow to innovate.' },
-            { name: 'Fast-Growing Challenger', positioning: 'Product-led disruptor', threat: 64, momentum: 'rising', recent_move: 'Closed a large funding round to fuel land-grab.', note: 'Velocity is the threat — undercutting on price and speed.' },
-            { name: 'Niche Specialist', positioning: 'Vertical-focused', threat: 41, momentum: 'stable', recent_move: 'Deepened a key partnership integration.', note: 'Defensible niche but limited TAM.' },
-        ],
-        opportunities: [
-            { title: 'Adjacent vertical expansion', potential: 74, note: 'Reuse core platform to enter a neighboring segment with low CAC.' },
-            { title: 'Usage-based pricing tier', potential: 61, note: 'Capture price-sensitive mid-market without eroding enterprise ARPU.' },
-            { title: 'Strategic supplier diversification', potential: 55, note: 'Add a second cloud to cut concentration risk and unlock leverage.' },
-        ],
-        supply_chain_mermaid: `graph LR\n  S1[Cloud / AWS]:::warn --> C[${company}]\n  S2[Payments / Stripe]:::warn --> C\n  S3[Data Vendors]:::safe --> C\n  C --> D[Distribution Channels]\n  D --> U1[Enterprise Customers]:::safe\n  D --> U2[SMB Customers]:::safe\n  classDef danger fill:#ef4444,color:#fff\n  classDef warn fill:#eab308,color:#000\n  classDef safe fill:#22c55e,color:#fff`,
-        sector_breakdown: [
-            { name: 'Core Product', value: 48 },
-            { name: 'Services', value: 22 },
-            { name: 'Add-ons', value: 18 },
-            { name: 'Partnerships', value: 12 },
-        ],
-        financial_projection: [
-            { period: 'Q1', revenue: 1200, cost: 820, profit: 380 },
-            { period: 'Q2', revenue: 1340, cost: 880, profit: 460 },
-            { period: 'Q3', revenue: 1510, cost: 940, profit: 570 },
-            { period: 'Q4', revenue: 1680, cost: 1010, profit: 670 },
-            { period: 'Q5', revenue: 1880, cost: 1090, profit: 790 },
-            { period: 'Q6', revenue: 2100, cost: 1180, profit: 920 },
-        ],
-        market_share: [
-            { name: company, value: 24 },
-            { name: 'Established Incumbent', value: 38 },
-            { name: 'Fast-Growing Challenger', value: 22 },
-            { name: 'Others', value: 16 },
-        ],
+    const emptyEcosystem: EcosystemOutput = {
+        suppliers: [],
+        competitors: [],
+        opportunities: [],
+        supply_chain_mermaid: '',
+        sector_breakdown: [],
+        financial_projection: [],
+        market_share: [],
     };
 
-    // Rate-limit / timeout on this 4th agent must NOT kill the whole simulation —
-    // degrade gracefully to the company-aware fallback so the dashboard still renders.
     let raw = '';
     try {
         raw = await callGroq(ECOSYSTEM_SYSTEM, userPrompt, 2200);
     } catch (err: any) {
-        console.warn(`[Ecosystem Agent] LLM call failed (${err.message}) — using fallback ecosystem map.`);
-        return fallback;
+        console.warn(`[Ecosystem Agent] LLM call failed (${err.message}) — returning insufficient-data empty ecosystem.`);
+        return emptyEcosystem;
     }
 
-    const parsed = parseJSON<EcosystemOutput>(raw, fallback);
+    const parsed = parseJSON<EcosystemOutput>(raw, emptyEcosystem);
 
-    // Defensive normalization so the dashboard never breaks
-    if (!Array.isArray(parsed.suppliers) || parsed.suppliers.length === 0) parsed.suppliers = fallback.suppliers;
-    if (!Array.isArray(parsed.competitors) || parsed.competitors.length === 0) parsed.competitors = fallback.competitors;
-    if (!Array.isArray(parsed.opportunities) || parsed.opportunities.length === 0) parsed.opportunities = fallback.opportunities;
-    if (!Array.isArray(parsed.sector_breakdown) || parsed.sector_breakdown.length === 0) parsed.sector_breakdown = fallback.sector_breakdown;
-    if (!Array.isArray(parsed.financial_projection) || parsed.financial_projection.length === 0) parsed.financial_projection = fallback.financial_projection;
-    if (!Array.isArray(parsed.market_share) || parsed.market_share.length === 0) parsed.market_share = fallback.market_share;
+    // Defensive normalization (never substitute fabricated companies or financial projections)
+    if (!Array.isArray(parsed.suppliers)) parsed.suppliers = [];
+    if (!Array.isArray(parsed.competitors)) parsed.competitors = [];
+    if (!Array.isArray(parsed.opportunities)) parsed.opportunities = [];
+    if (!Array.isArray(parsed.sector_breakdown)) parsed.sector_breakdown = [];
+    if (!Array.isArray(parsed.financial_projection)) parsed.financial_projection = [];
+    if (!Array.isArray(parsed.market_share)) parsed.market_share = [];
     // Mermaid arrives as an array of lines (safe JSON) — join into a single diagram string
     const rawMermaid = parsed.supply_chain_mermaid as unknown;
     if (Array.isArray(rawMermaid)) {
         parsed.supply_chain_mermaid = (rawMermaid as string[]).join('\n');
     }
     if (!parsed.supply_chain_mermaid || typeof parsed.supply_chain_mermaid !== 'string') {
-        parsed.supply_chain_mermaid = fallback.supply_chain_mermaid;
+        parsed.supply_chain_mermaid = '';
     }
     // Clean mermaid backticks if the model added them
     if (parsed.supply_chain_mermaid.includes('```')) {

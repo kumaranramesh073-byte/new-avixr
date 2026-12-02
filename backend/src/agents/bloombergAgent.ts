@@ -65,32 +65,18 @@ Geography: ${userParams.geography}
 Primary Threat: ${userParams.primaryThreat}
 
 PUBLIC MARKET INTELLIGENCE (last 24 hours):
-${publicDataContext || 'No live data available — generate realistic synthetic signals based on industry context.'}
+${publicDataContext || 'No live public market data was retrieved. Do NOT invent market signals, news events, or timestamps. Set threats to [] and state in raw_summary that live market intelligence was unavailable.'}
 
 Analyze the above and return your Bloomberg terminal assessment.`;
 
-    let raw = '';
-    try {
-        raw = await callGroq(BLOOMBERG_SYSTEM, userPrompt, 1200);
-    } catch (err: any) {
-        console.warn(`[Bloomberg Agent] LLM call failed (${err.message}) — using fallback.`);
+    const raw = await callGroq(BLOOMBERG_SYSTEM, userPrompt, 1200);
+    const parsed = parseJSON<BloombergOutput | null>(raw, null as unknown as BloombergOutput);
+    if (!parsed || !parsed.headline) {
+        throw new Error('Bloomberg Agent returned invalid or empty JSON response');
     }
 
-    const fallback: BloombergOutput = {
-        headline: `${userParams.industry} sector faces elevated volatility — competitor activity intensifying`,
-        threats: [
-            { signal: `Competitor pricing pressure detected in ${userParams.industry} vertical`, severity: 'high', timestamp: '2h ago' },
-            { signal: `Market velocity spike: ${userParams.primaryThreat} signals elevated`, severity: 'critical', timestamp: '45m ago' },
-            { signal: `Capital reallocation detected from growth to defensive positions`, severity: 'medium', timestamp: '6h ago' },
-        ],
-        market_velocity: 72,
-        raw_summary: `${userParams.industry} market showing elevated activity. Competitor moves accelerating. Recommend immediate strategic review.`,
-    };
-
-    const parsed = parseJSON<BloombergOutput>(raw, fallback);
-
-    // Clamp market_velocity to valid range
-    parsed.market_velocity = Math.max(0, Math.min(100, parsed.market_velocity ?? 72));
+    parsed.threats = Array.isArray(parsed.threats) ? parsed.threats : [];
+    parsed.market_velocity = Math.max(0, Math.min(100, Number(parsed.market_velocity) || 0));
 
     console.log(`[Bloomberg Agent] Done. Market velocity: ${parsed.market_velocity}, Threats: ${parsed.threats.length}`);
     return parsed;

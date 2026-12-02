@@ -79,38 +79,14 @@ ${blackrockOutput.ripple_effects.map((e, i) => `  ${i + 1}. ${e}`).join('\n')}
 
 Now provide your Vanguard long-term stability assessment. Ground the team. Separate signal from noise. Give durable execution steps.`;
 
-    let raw = '';
-    try {
-        raw = await callGroq(VANGUARD_SYSTEM, userPrompt, 1200);
-    } catch (err: any) {
-        console.warn(`[Vanguard Agent] LLM call failed (${err.message}) — using fallback.`);
+    const raw = await callGroq(VANGUARD_SYSTEM, userPrompt, 1200);
+    const parsed = parseJSON<VanguardOutput | null>(raw, null as unknown as VanguardOutput);
+    if (!parsed || typeof parsed.stability_score !== 'number') {
+        throw new Error('Vanguard Agent returned invalid or empty JSON response');
     }
 
-    const fallback: VanguardOutput = {
-        stability_score: 67,
-        long_term_outlook: `While Bloomberg signals elevated short-term volatility and BlackRock flags systemic risk, the structural fundamentals of a ${userParams.industry} business at the ${userParams.growthStage} stage remain intact. The market has been here before. Businesses that maintain disciplined execution through cycles emerge stronger.`,
-        actions: [
-            {
-                step: 'Deepen Customer Retention Moat',
-                rationale: 'Retention compounds over time and reduces dependency on expensive new customer acquisition during competitive downturns.',
-                timeline: 'Next 90 days',
-            },
-            {
-                step: 'Reduce Variable Cost Base',
-                rationale: 'Structural efficiency creates optionality to invest opportunistically when competitors over-extend.',
-                timeline: 'Q1 2026',
-            },
-            {
-                step: 'Invest in Proprietary Data Advantage',
-                rationale: 'Data assets built today compound into durable competitive moats that are structurally difficult for competitors to replicate.',
-                timeline: '6–12 months',
-            },
-        ],
-        grounding_statement: `Markets overreact to short-term news — the structural case for this business remains sound if execution discipline is maintained.`,
-    };
-
-    const parsed = parseJSON<VanguardOutput>(raw, fallback);
-    parsed.stability_score = Math.max(0, Math.min(100, parsed.stability_score ?? 67));
+    parsed.stability_score = Math.max(0, Math.min(100, parsed.stability_score));
+    parsed.actions = Array.isArray(parsed.actions) ? parsed.actions : [];
 
     console.log(`[Vanguard Agent] Done. Stability score: ${parsed.stability_score}`);
     return parsed;
