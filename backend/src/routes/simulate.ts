@@ -33,6 +33,10 @@ import {
     verifyMorningSimulation,
     type CriticVerificationReport,
 } from '../services/criticVerifier.js';
+import {
+    buildProvenanceFromCitations,
+    type EvidenceProvenanceRecord,
+} from '../utils/provenance.js';
 
 export const simulateRouter = Router();
 
@@ -81,6 +85,7 @@ interface SimulationResponse {
     generated_at: string;
     uncertainty_analysis?: MorningUncertaintyAnalysis;
     verification_report?: CriticVerificationReport;
+    provenance_records?: EvidenceProvenanceRecord[];
 }
 
 // POST /api/sessions/simulate-morning
@@ -148,9 +153,13 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
         ];
 
         let publicDataContext = '';
+        let provenance_records: EvidenceProvenanceRecord[] = [];
         if (config.perplexityApiKey) {
             try {
                 const searchResults = await parallelSearch(searchQueries, `${userParams.industry} market intelligence`);
+                const retrievalTs = new Date().toISOString();
+                const allCitations = searchResults.flatMap(r => (Array.isArray(r.citations) ? r.citations : []));
+                provenance_records = buildProvenanceFromCitations(allCitations, 'perplexity', retrievalTs);
                 publicDataContext = searchResults
                     .filter(r => !r.error && r.content)
                     .map(r => `[${r.query}]\n${r.content}`)
@@ -200,6 +209,14 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
                     volatility_index,
                     market_score,
                 },
+                sources: provenance_records
+                    .filter(p => p.sourceUrl)
+                    .map(p => ({
+                        url: p.sourceUrl!,
+                        title: p.title ?? undefined,
+                        accessible: p.retrievalStatus === 'retrieved',
+                        provenance: p,
+                    })),
             });
         } catch (verifyErr: any) {
             verification_report = {
@@ -230,6 +247,7 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
             volatility_index,
             uncertainty_analysis,
             verification_report,
+            provenance_records,
             bloomberg_output: {
                 headline: bloombergOutput.headline,
                 threats: bloombergOutput.threats,

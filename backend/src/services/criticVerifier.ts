@@ -11,6 +11,10 @@ import {
     computeMorningSimulationMetrics,
 } from '../utils/math.js';
 import { calculateFmeaRpn, type FmeaAssessmentResult } from '../utils/fmea.js';
+import {
+    sanitizeProvenanceUrl,
+    type EvidenceProvenanceRecord,
+} from '../utils/provenance.js';
 import type { BloombergOutput } from '../agents/bloombergAgent.js';
 import type { BlackRockOutput } from '../agents/blackrockAgent.js';
 import type { VanguardOutput } from '../agents/vanguardAgent.js';
@@ -42,6 +46,7 @@ export interface VerifiableSource {
     title?: string;
     content?: string;
     accessible?: boolean;
+    provenance?: EvidenceProvenanceRecord;
 }
 
 export interface NumericalFormulaCheck {
@@ -110,15 +115,24 @@ export interface CriticVerificationReport {
     results: ClaimVerificationResult[];
     crossAgentContradictions: CrossAgentContradiction[];
     limitations: string[];
+    provenanceSummary?: {
+        totalRecords: number;
+        retrievedCount: number;
+        freshCount: number;
+        staleCount: number;
+        unknownFreshnessCount: number;
+        inaccessibleCount: number;
+    };
 }
 
 export interface CriticVerificationRequest {
     claims: VerifiableClaim[];
     sources?: VerifiableSource[];
+    provenance?: EvidenceProvenanceRecord[];
 }
 
 function normalizeUrl(url: string): string {
-    return url.trim().replace(/\/+$/, '').toLowerCase();
+    return sanitizeProvenanceUrl(url).normalizedUrl ?? url.trim().replace(/\/+$/, '').toLowerCase();
 }
 
 function hasNegationConflict(claim: string, sourceContent: string): boolean {
@@ -443,6 +457,28 @@ export function verifyClaims(request: CriticVerificationRequest): CriticVerifica
         unverifiableCount: results.filter(r => r.status === 'UNVERIFIABLE').length,
     };
 
+    const provRecords: EvidenceProvenanceRecord[] = [
+        ...(Array.isArray(request?.provenance) ? request.provenance : []),
+        ...sources.map(s => s.provenance).filter((p): p is EvidenceProvenanceRecord => Boolean(p)),
+    ];
+    const staleCount = provRecords.filter(p => p.freshness.status === 'stale').length;
+    if (staleCount > 0) {
+        limitations.push(`${staleCount} provenance record(s) are stale relative to freshness thresholds.`);
+    }
+    const provenanceSummary =
+        provRecords.length > 0
+            ? {
+                  totalRecords: provRecords.length,
+                  retrievedCount: provRecords.filter(p => p.retrievalStatus === 'retrieved').length,
+                  freshCount: provRecords.filter(p => p.freshness.status === 'fresh').length,
+                  staleCount,
+                  unknownFreshnessCount: provRecords.filter(p => p.freshness.status === 'unknown').length,
+                  inaccessibleCount: provRecords.filter(
+                      p => p.retrievalStatus === 'inaccessible' || p.retrievalStatus === 'failed'
+                  ).length,
+              }
+            : undefined;
+
     return {
         available: true,
         verifiedAt,
@@ -450,6 +486,7 @@ export function verifyClaims(request: CriticVerificationRequest): CriticVerifica
         results,
         crossAgentContradictions,
         limitations,
+        ...(provenanceSummary ? { provenanceSummary } : {}),
     };
 }
 
