@@ -6,6 +6,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { callGroq, parseJSON } from '../groq.js';
+import { clampRange, roundTo } from '../utils/math.js';
 
 export interface BloombergThreat {
     signal: string;
@@ -76,7 +77,7 @@ Analyze the above and return your Bloomberg terminal assessment.`;
     }
 
     parsed.threats = Array.isArray(parsed.threats) ? parsed.threats : [];
-    parsed.market_velocity = Math.max(0, Math.min(100, Number(parsed.market_velocity) || 0));
+    parsed.market_velocity = clampRange(roundTo(Number(parsed.market_velocity), 0), 0, 100, 'market_velocity');
 
     console.log(`[Bloomberg Agent] Done. Market velocity: ${parsed.market_velocity}, Threats: ${parsed.threats.length}`);
     return parsed;

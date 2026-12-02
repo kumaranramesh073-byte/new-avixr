@@ -18,6 +18,7 @@
 import { callGroq, parseJSON } from '../groq.js';
 import { gatherRealWorldContext } from './groundingAgent.js';
 import type { Citation } from '../engines/deepResearch/types.js';
+import { clampRange, roundTo } from '../utils/math.js';
 
 // ─── Standard schema ───────────────────────────────────────────────────────
 export interface ModuleKPI { label: string; value: number | string; unit?: string; trend: 'up' | 'down' | 'flat'; delta?: string; confidence?: number; }
@@ -176,8 +177,11 @@ Produce your ${persona.title} assessment for ${company}. Return the JSON.`;
         out.ripple_mermaid = out.ripple_mermaid.replace(/```mermaid\s*/g, '').replace(/```\s*/g, '').trim();
     }
 
-    // Clamp numeric ranges
-    const clamp = (n: number) => Math.max(0, Math.min(100, Math.round(Number(n) || 0)));
+    // Clamp finite numeric ranges (rejects NaN/Infinity propagation)
+    const clamp = (n: number) => {
+        const num = Number(n);
+        return Number.isFinite(num) ? clampRange(roundTo(num, 0), 0, 100) : 0;
+    };
     out.confidence = {
         overall: clamp(out.confidence.overall),
         data_quality: clamp(out.confidence.data_quality),

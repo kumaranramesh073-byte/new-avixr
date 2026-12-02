@@ -6,6 +6,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { callGroq, parseJSON } from '../groq.js';
+import { clampRange, roundTo } from '../utils/math.js';
 import type { BloombergOutput } from './bloombergAgent.js';
 
 export interface BlackRockOutput {
@@ -82,7 +83,7 @@ Perform your full Aladdin risk analysis. Generate the RPN, ripple effects, and t
         throw new Error('BlackRock Agent returned invalid or empty JSON response');
     }
 
-    parsed.rpn = Math.max(0, Math.min(100, parsed.rpn));
+    parsed.rpn = clampRange(roundTo(parsed.rpn, 0), 0, 100, 'rpn');
     parsed.ripple_effects = Array.isArray(parsed.ripple_effects) ? parsed.ripple_effects : [];
 
     // Ensure mermaid code is clean (strip outer backtick blocks if present)

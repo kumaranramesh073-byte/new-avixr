@@ -19,10 +19,12 @@ import {
     getOrganizationPlan,
     logAgentActivity,
 } from '../services/userContext.js';
+import { isConsentGranted } from '../services/consentService.js';
 import {
     defaultEntitlementService,
     FreeLimitReachedError,
 } from '../services/simulationEntitlementService.js';
+import { computeMorningSimulationMetrics } from '../utils/math.js';
 
 export const simulateRouter = Router();
 
@@ -78,7 +80,8 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
     const userEmail = req.userEmail || 'unknown@qsimutron.com';
 
     const rawBodyParams = (req.body as { userParams?: Partial<UserParams> })?.userParams ?? {};
-    const persistedDNA = await loadActiveBusinessDNA(userId).catch(() => null);
+    const dnaConsent = await isConsentGranted(organizationId, userId, 'business_dna');
+    const persistedDNA = dnaConsent ? await loadActiveBusinessDNA(userId).catch(() => null) : null;
     const mergedParams = dnaToUserParams(persistedDNA, rawBodyParams as Record<string, string>);
 
     const userParams: UserParams = {
@@ -122,6 +125,7 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
                 message: limitErr.message,
             });
         }
+        console.error('[Entitlement] simulate-morning entitlement check failed:', limitErr);
         return res.status(500).json({ error: 'Failed to verify simulation entitlement' });
     }
 
@@ -151,17 +155,15 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
         const vanguardOutput = await runVanguardAgent(bloombergOutput, blackrockOutput, mergedParams);
         const ecosystemOutput = await runEcosystemAgent(publicDataContext, mergedParams);
 
-        const competitor_threat = Math.min(100, Math.round(
-            (bloombergOutput.market_velocity * 0.5) + (blackrockOutput.rpn * 0.5)
-        ));
-        const volatility_index = Math.min(100, Math.round(
-            bloombergOutput.market_velocity * 0.7 + (100 - vanguardOutput.stability_score) * 0.3
-        ));
-        const market_score = Math.max(0, Math.min(100, Math.round(
-            ((100 - blackrockOutput.rpn) * 0.4) +
-            (vanguardOutput.stability_score * 0.4) +
-            ((100 - bloombergOutput.market_velocity) * 0.2)
-        )));
+        const {
+            competitorThreat: competitor_threat,
+            volatilityIndex: volatility_index,
+            marketScore: market_score,
+        } = computeMorningSimulationMetrics({
+            marketVelocity: bloombergOutput.market_velocity,
+            rpn: blackrockOutput.rpn,
+            stabilityScore: vanguardOutput.stability_score,
+        });
 
         const companyName = userParams.companyName || `${userParams.industry} Co.`;
         const generatedAt = new Date().toISOString();

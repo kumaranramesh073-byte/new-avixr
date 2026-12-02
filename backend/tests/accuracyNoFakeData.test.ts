@@ -93,3 +93,18 @@ test('All module personas return insufficient-data state with zero confidence an
     assert.deepEqual(out.kpis, []);
     assert.deepEqual((out.charts as any)?.projection, []);
 });
+
+
+test('decisionScoring rejects when LLM is unavailable instead of returning hardcoded 65/70/50/75 scores', async () => {
+    const { scoreDecision } = await import('../src/engines/decisionScoring.js');
+    await assert.rejects(() =>
+        scoreDecision('Test query', [{ agent: 'test' }], 'summary')
+    );
+});
+
+test('simulationEngine rejects when LLM is unavailable instead of returning fake systemStability 0.7', async () => {
+    const { runSimulation } = await import('../src/engines/simulationEngine.js');
+    await assert.rejects(() =>
+        runSimulation('Test query', [{ agent: 'test' }])
+    );
+});

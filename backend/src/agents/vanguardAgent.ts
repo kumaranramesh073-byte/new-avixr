@@ -6,6 +6,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { callGroq, parseJSON } from '../groq.js';
+import { clampRange, roundTo } from '../utils/math.js';
 import type { BloombergOutput } from './bloombergAgent.js';
 import type { BlackRockOutput } from './blackrockAgent.js';
 
@@ -85,7 +86,7 @@ Now provide your Vanguard long-term stability assessment. Ground the team. Separ
         throw new Error('Vanguard Agent returned invalid or empty JSON response');
     }
 
-    parsed.stability_score = Math.max(0, Math.min(100, parsed.stability_score));
+    parsed.stability_score = clampRange(roundTo(parsed.stability_score, 0), 0, 100, 'stability_score');
     parsed.actions = Array.isArray(parsed.actions) ? parsed.actions : [];
 
     console.log(`[Vanguard Agent] Done. Stability score: ${parsed.stability_score}`);
