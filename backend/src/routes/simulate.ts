@@ -25,6 +25,10 @@ import {
     FreeLimitReachedError,
 } from '../services/simulationEntitlementService.js';
 import { computeMorningSimulationMetrics } from '../utils/math.js';
+import {
+    runMorningUncertaintySimulation,
+    type MorningUncertaintyAnalysis,
+} from '../engines/monteCarloEngine.js';
 
 export const simulateRouter = Router();
 
@@ -71,6 +75,7 @@ interface SimulationResponse {
     ecosystem_output: EcosystemOutput;
     company_name: string;
     generated_at: string;
+    uncertainty_analysis?: MorningUncertaintyAnalysis;
 }
 
 // POST /api/sessions/simulate-morning
@@ -165,6 +170,20 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
             stabilityScore: vanguardOutput.stability_score,
         });
 
+        const uncertainty_analysis: MorningUncertaintyAnalysis = req.body?.uncertainty
+            ? runMorningUncertaintySimulation({
+                  baseline: {
+                      marketVelocity: bloombergOutput.market_velocity,
+                      rpn: blackrockOutput.rpn,
+                      stabilityScore: vanguardOutput.stability_score,
+                  },
+                  distributions: req.body.uncertainty.distributions,
+                  iterations: req.body.uncertainty.iterations,
+                  seed: req.body.uncertainty.seed,
+                  confidenceLevel: req.body.uncertainty.confidenceLevel,
+              })
+            : runMorningUncertaintySimulation(null);
+
         const companyName = userParams.companyName || `${userParams.industry} Co.`;
         const generatedAt = new Date().toISOString();
 
@@ -174,6 +193,7 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
             market_score,
             competitor_threat,
             volatility_index,
+            uncertainty_analysis,
             bloomberg_output: {
                 headline: bloombergOutput.headline,
                 threats: bloombergOutput.threats,
