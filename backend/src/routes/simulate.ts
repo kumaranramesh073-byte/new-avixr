@@ -6,7 +6,6 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { Router, type Request, type Response } from 'express';
-import { parallelSearch } from '../engines/deepResearch/searchClient.js';
 import { runBloombergAgent } from '../agents/bloombergAgent.js';
 import { runBlackRockAgent } from '../agents/blackrockAgent.js';
 import { runVanguardAgent } from '../agents/vanguardAgent.js';
@@ -33,23 +32,44 @@ import {
     verifyMorningSimulation,
     type CriticVerificationReport,
 } from '../services/criticVerifier.js';
-import {
-    buildProvenanceFromCitations,
-    type EvidenceProvenanceRecord,
-} from '../utils/provenance.js';
+import { type EvidenceProvenanceRecord } from '../utils/provenance.js';
 import {
     evaluateBacktestSuite,
     type BacktestCalibrationReport,
     type BacktestObservationInput,
 } from '../utils/backtesting.js';
 import {
-    fetchFinancialSnapshot,
-    formatFinancialContext,
     type FinancialCompanySnapshot,
     type FinancialProviderName,
 } from '../services/financialData/index.js';
+import {
+    DocumentAuditLogger,
+    OpenAICompatibleEmbeddingProvider,
+    SemanticRetrievalService,
+    SupabaseDocumentAuditSink,
+    SupabasePgvectorStore,
+} from '../services/documentIngestion/index.js';
+import {
+    EvidenceOrchestrator,
+    annotateGroundedClaims,
+    buildVerifiableSourcesFromBundle,
+    type EvidenceBundleSummary,
+    type EvidenceCitation,
+    type EvidenceConflict,
+    type GroundedClaimAnnotation,
+    type MissingEvidenceNotice,
+} from '../services/evidenceGrounding/index.js';
 
 export const simulateRouter = Router();
+
+function createDefaultEvidenceOrchestrator(): EvidenceOrchestrator {
+    const retrievalService = new SemanticRetrievalService({
+        vectorStore: new SupabasePgvectorStore(),
+        embeddingProvider: new OpenAICompatibleEmbeddingProvider(),
+        auditLogger: new DocumentAuditLogger(new SupabaseDocumentAuditSink()),
+    });
+    return new EvidenceOrchestrator({ retrievalService });
+}
 
 interface UserParams {
     industry: string;
@@ -99,6 +119,11 @@ interface SimulationResponse {
     provenance_records?: EvidenceProvenanceRecord[];
     calibration_report?: BacktestCalibrationReport;
     financial_data?: FinancialCompanySnapshot;
+    evidence_summary?: EvidenceBundleSummary;
+    evidence_citations?: EvidenceCitation[];
+    evidence_conflicts?: EvidenceConflict[];
+    missing_evidence?: MissingEvidenceNotice[];
+    claim_grounding?: GroundedClaimAnnotation[];
 }
 
 // POST /api/sessions/simulate-morning
@@ -158,54 +183,46 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
     }
 
     try {
-        const companyTag = userParams.companyName ? `${userParams.companyName} ` : '';
-        const searchQueries = [
-            `${companyTag}${userParams.industry} market news competitor moves ${userParams.geography}`,
-            `${userParams.primaryThreat} ${userParams.industry} industry impact`,
-            `${companyTag || userParams.competitor + ' '}strategy news funding suppliers ${userParams.industry}`,
-        ];
+        const body = (req.body ?? {}) as {
+            symbol?: unknown;
+            financialProvider?: unknown;
+            useCustomerDocuments?: unknown;
+            documentQuery?: unknown;
+            documentIds?: unknown;
+            maxEvidenceChars?: unknown;
+            userParams?: { symbol?: unknown };
+        };
+        const requestedSymbol = body.symbol ?? body.userParams?.symbol;
+        const rawProvider = body.financialProvider;
+        const financialProvider: FinancialProviderName | 'auto' =
+            rawProvider === 'finnhub' || rawProvider === 'alpha_vantage' ? rawProvider : 'auto';
 
-        let publicDataContext = '';
-        let provenance_records: EvidenceProvenanceRecord[] = [];
-        if (config.perplexityApiKey) {
-            try {
-                const searchResults = await parallelSearch(searchQueries, `${userParams.industry} market intelligence`);
-                const retrievalTs = new Date().toISOString();
-                const allCitations = searchResults.flatMap(r => (Array.isArray(r.citations) ? r.citations : []));
-                provenance_records = buildProvenanceFromCitations(allCitations, 'perplexity', retrievalTs);
-                publicDataContext = searchResults
-                    .filter(r => !r.error && r.content)
-                    .map(r => `[${r.query}]\n${r.content}`)
-                    .join('\n\n---\n\n');
-            } catch (searchErr: any) {
-                console.warn('[Simulate] Search failed, proceeding with LLM synthesis only:', searchErr.message);
-            }
-        }
+        const orchestrator = createDefaultEvidenceOrchestrator();
+        const { bundle: evidenceBundle, financialSnapshot: financial_data } =
+            await orchestrator.gatherEvidence({
+                tenant: {
+                    organizationId,
+                    userId,
+                    role: req.userRole ?? 'user',
+                },
+                industry: userParams.industry,
+                companyName: userParams.companyName,
+                competitor: userParams.competitor,
+                geography: userParams.geography,
+                primaryThreat: userParams.primaryThreat,
+                symbol: typeof requestedSymbol === 'string' ? requestedSymbol : undefined,
+                financialProvider,
+                useCustomerDocuments: body.useCustomerDocuments !== false,
+                documentQuery: typeof body.documentQuery === 'string' ? body.documentQuery : undefined,
+                documentIds: Array.isArray(body.documentIds)
+                    ? body.documentIds.filter((d): d is string => typeof d === 'string')
+                    : undefined,
+                maxContextChars:
+                    typeof body.maxEvidenceChars === 'number' ? body.maxEvidenceChars : undefined,
+            });
 
-        let financial_data: FinancialCompanySnapshot | undefined;
-        const requestedSymbol =
-            (req.body as { symbol?: unknown; userParams?: { symbol?: unknown } })?.symbol ??
-            (req.body as { userParams?: { symbol?: unknown } })?.userParams?.symbol;
-        if (typeof requestedSymbol === 'string' && requestedSymbol.trim()) {
-            try {
-                const rawProvider = (req.body as { financialProvider?: unknown })?.financialProvider;
-                const provider: FinancialProviderName | 'auto' =
-                    rawProvider === 'finnhub' || rawProvider === 'alpha_vantage' ? rawProvider : 'auto';
-                financial_data = await fetchFinancialSnapshot({
-                    symbol: requestedSymbol,
-                    provider,
-                });
-                const finContext = formatFinancialContext(financial_data);
-                publicDataContext = publicDataContext
-                    ? `${publicDataContext}\n\n---\n\n${finContext}`
-                    : finContext;
-                if (financial_data.provenanceRecords.length > 0) {
-                    provenance_records = [...provenance_records, ...financial_data.provenanceRecords];
-                }
-            } catch (finErr: any) {
-                console.warn('[Simulate] Financial data lookup failed safely:', finErr?.message || finErr);
-            }
-        }
+        const provenance_records = evidenceBundle.provenanceRecords;
+        const publicDataContext = evidenceBundle.groundedPromptContext;
 
         const bloombergOutput = await runBloombergAgent(publicDataContext, mergedParams);
         const blackrockOutput = await runBlackRockAgent(publicDataContext, bloombergOutput, mergedParams);
@@ -247,15 +264,14 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
                     volatility_index,
                     market_score,
                 },
-                sources: provenance_records
-                    .filter(p => p.sourceUrl)
-                    .map(p => ({
-                        url: p.sourceUrl!,
-                        title: p.title ?? undefined,
-                        accessible: p.retrievalStatus === 'retrieved',
-                        provenance: p,
-                    })),
+                sources: buildVerifiableSourcesFromBundle(evidenceBundle),
             });
+            for (const conflict of evidenceBundle.conflicts) {
+                verification_report.limitations.push(`Unresolved evidence conflict: ${conflict.description}`);
+            }
+            for (const gap of evidenceBundle.missingEvidence) {
+                verification_report.limitations.push(`Missing evidence (${gap.sourceClass}): ${gap.reason}`);
+            }
         } catch (verifyErr: any) {
             verification_report = {
                 available: false,
@@ -325,6 +341,18 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
             }
         }
 
+        const claim_grounding = annotateGroundedClaims({
+            bloomberg: bloombergOutput,
+            blackrock: blackrockOutput,
+            vanguard: vanguardOutput,
+            composites: {
+                competitor_threat,
+                volatility_index,
+                market_score,
+            },
+            bundle: evidenceBundle,
+        });
+
         const response: SimulationResponse = {
             is_simulated: true,
             data_classification: 'AI_SIMULATION',
@@ -334,6 +362,11 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
             uncertainty_analysis,
             verification_report,
             provenance_records,
+            evidence_summary: evidenceBundle.summary,
+            evidence_citations: evidenceBundle.citations,
+            evidence_conflicts: evidenceBundle.conflicts,
+            missing_evidence: evidenceBundle.missingEvidence,
+            claim_grounding,
             ...(calibration_report ? { calibration_report } : {}),
             ...(financial_data ? { financial_data } : {}),
             bloomberg_output: {

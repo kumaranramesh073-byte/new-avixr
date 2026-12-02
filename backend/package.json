@@ -10,8 +10,8 @@
         "dev": "nodemon --exec tsx src/server.ts",
         "start": "node dist/server.js",
         "build": "tsc",
-        "test": "tsx --test tests/change1.test.ts tests/razorpayPayments.test.ts tests/accuracyNoFakeData.test.ts tests/math.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts tests/enterpriseConnectorFoundation.test.ts tests/snowflakeConnector.test.ts tests/documentIngestion.test.ts tests/pgvectorRag.test.ts",
-        "test:coverage": "node --experimental-test-coverage --import tsx --test tests/math.test.ts tests/accuracyNoFakeData.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts tests/enterpriseConnectorFoundation.test.ts tests/snowflakeConnector.test.ts tests/documentIngestion.test.ts tests/pgvectorRag.test.ts"
+        "test": "tsx --test tests/change1.test.ts tests/razorpayPayments.test.ts tests/accuracyNoFakeData.test.ts tests/math.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts tests/enterpriseConnectorFoundation.test.ts tests/snowflakeConnector.test.ts tests/documentIngestion.test.ts tests/pgvectorRag.test.ts tests/evidenceGrounding.test.ts",
+        "test:coverage": "node --experimental-test-coverage --import tsx --test tests/math.test.ts tests/accuracyNoFakeData.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts tests/enterpriseConnectorFoundation.test.ts tests/snowflakeConnector.test.ts tests/documentIngestion.test.ts tests/pgvectorRag.test.ts tests/evidenceGrounding.test.ts"
     },
     "dependencies": {
         "@anthropic-ai/sdk": "^0.78.0",
