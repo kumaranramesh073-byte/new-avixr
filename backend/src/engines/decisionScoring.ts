@@ -4,7 +4,7 @@
    Returns composite DecisionScore with ranked recommendations.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { callClaude, parseJSON } from '../groq.js';
+import { callClaude, extractJsonText } from '../groq.js';
 import { clampRange, computeDecisionComposite, roundTo } from '../utils/math.js';
 
 export interface ScoreDimension {
@@ -94,12 +94,12 @@ Scoring weights: Confidence 25%, Impact 35%, Urgency 20%, Feasibility 20%
 rank rules: compositeScore >= 80 → EXECUTE_NOW, 60-79 → PLAN_AND_EXECUTE, 40-59 → MONITOR_AND_WAIT, <40 → DEPRIORITIZE
 Provide exactly 3 strategic recommendations mapped to the specific user query.`,
         `Query: "${query}"\nSimulation: ${simulationSummary}\nAgent outputs:\n${outputSummary}`,
-        500
+        1600
     );
 
     let parsed: DecisionScore;
     try {
-        parsed = JSON.parse(raw.replace(/```json|```/g, '').trim()) as DecisionScore;
+        parsed = JSON.parse(extractJsonText(raw)) as DecisionScore;
     } catch {
         throw new Error('DecisionScoring Engine returned invalid or unparseable JSON response');
     }

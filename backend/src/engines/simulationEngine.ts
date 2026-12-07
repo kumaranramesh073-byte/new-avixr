@@ -4,7 +4,7 @@
    Takes agent outputs and enriches them with causal chain annotations.
    ═══════════════════════════════════════════════════════════════════════════ */
 
-import { callClaude } from '../groq.js';
+import { callClaude, extractJsonText } from '../groq.js';
 
 export interface CausalLink {
     from: string;
@@ -54,11 +54,11 @@ Rules:
 - systemStability: 1.0 = fully stable, 0.0 = system collapse imminent
 - criticalPaths: the dependency chains most likely to cause failure`,
         `Original query: "${query}"\nAgent outputs:\n${outputSummary}`,
-        700
+        1600
     );
 
     try {
-        return JSON.parse(raw.replace(/```json|```/g, '').trim()) as SimulationResult;
+        return JSON.parse(extractJsonText(raw)) as SimulationResult;
     } catch {
         return {
             causalChain: [],

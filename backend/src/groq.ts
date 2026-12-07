@@ -36,19 +36,26 @@ export async function callGroq(
             headers['X-Title'] = 'Q Simutron';
         }
 
+        const isReasoningModel = /(?:gpt-oss|deepseek-r1|qwq|qwen3)/i.test(config.model);
+        const cappedTokens = maxTokens > 4000 ? 4000 : maxTokens;
+        // Reasoning models consume completion tokens on internal chain-of-thought;
+        // ensure sufficient budget so final JSON output is not truncated.
+        const effectiveMaxTokens = isReasoningModel ? Math.min(4000, Math.max(cappedTokens, 1600)) : cappedTokens;
+
         const body: Record<string, unknown> = {
             model: config.model,
-            max_tokens: maxTokens > 4000 ? 4000 : maxTokens,
+            max_tokens: effectiveMaxTokens,
             messages: [
                 { role: 'system', content: system },
                 { role: 'user', content: user }
             ],
         };
-        // For reasoning models on OpenRouter, cap thinking tokens to "low" effort.
-        // JSON generation doesn't benefit from deep chain-of-thought; this cuts
-        // latency from ~40s to ~10s without affecting output quality.
+        // For reasoning models, cap thinking tokens to "low" effort so JSON generation
+        // completes reliably without exhausting the token budget.
         if (config.llmProvider === 'openrouter') {
             body.reasoning = { effort: 'low' };
+        } else if (config.llmProvider === 'groq' && isReasoningModel) {
+            body.reasoning_effort = 'low';
         }
 
         const response = await fetch(`${config.llmBaseUrl}/chat/completions`, {
@@ -102,16 +109,21 @@ export async function callGroq(
 // Re-export with legacy name so existing imports still work
 export { callGroq as callClaude };
 
+/** Strips reasoning tags and Markdown fences, then extracts the primary JSON object/array slice. */
+export function extractJsonText(raw: string): string {
+    const cleanedRaw = raw
+        .replace(/<think>[\s\S]*?<\/think>/gi, '')
+        .replace(/```json|```/gi, '')
+        .trim();
+    const jsonMatch = cleanedRaw.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
+    return jsonMatch ? jsonMatch[0].trim() : cleanedRaw;
+}
+
 export function parseJSON<T>(raw: string, fallback: T): T {
     try {
-        // Strip <think>...</think> blocks common in reasoning models
-        const cleanedRaw = raw.replace(/<think>[\s\S]*?<\/think>/g, '');
-        // Extract JSON specifically if it's buried in text
-        const jsonMatch = cleanedRaw.match(/\{[\s\S]*\}|\[[\s\S]*\]/);
-        if (jsonMatch) {
-            return JSON.parse(jsonMatch[0].replace(/```json|```/g, '').trim()) as T;
-        }
-        return JSON.parse(cleanedRaw.replace(/```json|```/g, '').trim()) as T;
+        const candidate = extractJsonText(raw);
+        if (!candidate) return fallback;
+        return JSON.parse(candidate) as T;
     } catch {
         return fallback;
     }

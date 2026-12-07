@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 
 import { scoreDecision } from '../src/engines/decisionScoring.js';
 import { runSimulation } from '../src/engines/simulationEngine.js';
+import { callGroq } from '../src/groq.js';
+import { config } from '../src/config.js';
 import { runBloombergAgent } from '../src/agents/bloombergAgent.js';
 import { runBlackRockAgent } from '../src/agents/blackrockAgent.js';
 import { runVanguardAgent } from '../src/agents/vanguardAgent.js';
@@ -369,4 +371,84 @@ test('Core agents (Bloomberg, BlackRock, Vanguard, Ecosystem, Module): valid JSO
             assert.equal(eco.supply_chain_mermaid, '');
         }
     );
+});
+
+test('Reasoning model support (openai/gpt-oss-120b): sets reasoning_effort=low, boosts max_tokens, and parses think/fenced JSON', async () => {
+    const prevModel = config.model;
+    const prevProvider = config.llmProvider;
+    const capturedBodies: Array<Record<string, unknown>> = [];
+
+    (config as { model: string }).model = 'openai/gpt-oss-120b';
+    (config as { llmProvider: string }).llmProvider = 'groq';
+
+    try {
+        await withMockedFetch(
+            (_url, init) => {
+                if (typeof init?.body === 'string') {
+                    capturedBodies.push(JSON.parse(init.body));
+                }
+                return llmJsonResponse(
+                    '<think>brief reasoning</think>\nHere is the scoring JSON:\n```json\n' +
+                        JSON.stringify({
+                            confidence: { score: 80, rationale: 'r' },
+                            impact: { score: 75, rationale: 'r' },
+                            urgency: { score: 70, rationale: 'r' },
+                            feasibility: { score: 85, rationale: 'r' },
+                            compositeScore: 0,
+                            rank: 'DEPRIORITIZE',
+                            recommendation: 'Proceed carefully',
+                            executiveSummary: 'Reasoning model test ok',
+                            strategies: [],
+                        }) +
+                        '\n```'
+                );
+            },
+            async () => {
+                const res = await scoreDecision('Reasoning test', [{ agent: 'test' }], 'summary');
+                assert.equal(res.rank, 'PLAN_AND_EXECUTE');
+                assert.equal(res.compositeScore, 77);
+            }
+        );
+
+        assert.equal(capturedBodies.length, 1);
+        assert.equal(capturedBodies[0].model, 'openai/gpt-oss-120b');
+        assert.equal(capturedBodies[0].reasoning_effort, 'low');
+        assert.ok(Number(capturedBodies[0].max_tokens) >= 1600);
+
+        // Also verify callGroq enforces >=1600 floor even if caller passes smaller maxTokens (e.g. 500)
+        capturedBodies.length = 0;
+        await withMockedFetch(
+            (_url, init) => {
+                if (typeof init?.body === 'string') {
+                    capturedBodies.push(JSON.parse(init.body));
+                }
+                return llmJsonResponse(
+                    '<think>causal chain check</think>\n```json\n' +
+                        JSON.stringify({
+                            causalChain: [{ from: 'Price Cut', to: 'Churn', strength: 0.6, direction: 'negative', lag: '30d' }],
+                            rippleEffects: [],
+                            systemStability: 0.72,
+                            criticalPaths: ['Price -> Margin'],
+                            summary: 'Causal JSON extracted cleanly',
+                        }) +
+                        '\n```'
+                );
+            },
+            async () => {
+                await callGroq('sys', 'usr', 500);
+                const sim = await runSimulation('Price cut', [{ agent: 'comp' }]);
+                assert.equal(sim.systemStability, 0.72);
+                assert.equal(sim.causalChain.length, 1);
+            }
+        );
+
+        assert.equal(capturedBodies.length, 2);
+        assert.equal(capturedBodies[0].max_tokens, 1600);
+        assert.equal(capturedBodies[0].reasoning_effort, 'low');
+        assert.equal(capturedBodies[1].max_tokens, 1600);
+        assert.equal(capturedBodies[1].reasoning_effort, 'low');
+    } finally {
+        (config as { model: string }).model = prevModel;
+        (config as { llmProvider: string }).llmProvider = prevProvider;
+    }
 });
