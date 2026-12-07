@@ -37,4 +37,5 @@ jobs:
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
           MARKET_INTEL_ENABLED: 'false'
           MARKET_INTEL_RUN_ONCE: 'true'
+          MARKET_INTEL_TOPICS: '(enterprise technology OR "supply chain disruption" OR "financial markets")'
         run: npm run worker:market-intel
