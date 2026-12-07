@@ -15,6 +15,7 @@ export interface MarketWorkerConfig {
     topics: string[];
     pageSize: number;
     leaseDurationMs: number;
+    interTopicDelayMs?: number;
 }
 
 export interface WorkerTickResult {
@@ -41,12 +42,19 @@ export function loadMarketWorkerConfig(): MarketWorkerConfig {
         .map((t) => t.trim())
         .filter(Boolean);
 
+    const rawTopicDelay = Number.parseInt(process.env.MARKET_INTEL_TOPIC_DELAY_MS || '5500', 10);
+    const interTopicDelayMs =
+        Number.isFinite(rawTopicDelay) && rawTopicDelay >= 0
+            ? Math.min(rawTopicDelay, 30_000)
+            : 5_500;
+
     return {
         enabled: process.env.MARKET_INTEL_ENABLED === 'true',
         intervalMinutes,
         topics: rawTopics.length > 0 ? rawTopics : ['enterprise technology'],
         pageSize: 20,
         leaseDurationMs: Math.max(60_000, Math.min(intervalMinutes * 60_000, 15 * 60_000)),
+        interTopicDelayMs,
     };
 }
 
@@ -55,6 +63,7 @@ export class MarketIngestionWorker {
     private readonly ingestionService: MarketNewsIngestionService;
     private readonly config: MarketWorkerConfig;
     private readonly instanceId: string;
+    private readonly sleepFn: (ms: number) => Promise<void>;
     private inFlightTick: Promise<WorkerTickResult> | null = null;
     private shuttingDown = false;
     private sleepTimer: NodeJS.Timeout | null = null;
@@ -65,6 +74,7 @@ export class MarketIngestionWorker {
         ingestionService: MarketNewsIngestionService;
         config?: Partial<MarketWorkerConfig>;
         instanceId?: string;
+        sleepFn?: (ms: number) => Promise<void>;
     }) {
         this.store = options.store;
         this.ingestionService = options.ingestionService;
@@ -74,6 +84,8 @@ export class MarketIngestionWorker {
             ...options.config,
         };
         this.instanceId = options.instanceId ?? `worker-${process.pid}-${Date.now()}`;
+        this.sleepFn =
+            options.sleepFn ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
     }
 
     async initialize(): Promise<void> {
@@ -173,8 +185,14 @@ export class MarketIngestionWorker {
         }
 
         try {
-            for (const topic of this.config.topics) {
+            const topicDelayMs = this.config.interTopicDelayMs ?? 5_500;
+            for (let i = 0; i < this.config.topics.length; i += 1) {
                 if (this.shuttingDown) break;
+                if (i > 0 && topicDelayMs > 0) {
+                    await this.sleepFn(topicDelayMs);
+                    if (this.shuttingDown) break;
+                }
+                const topic = this.config.topics[i];
                 const results = await this.ingestionService.ingestAllConfigured(topic, {
                     pageSize: this.config.pageSize,
                     nowIso: startedAt,

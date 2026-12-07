@@ -735,3 +735,92 @@ test('SupabaseMarketIntelligenceStore: validates UUID in listEvents and honors i
     });
     assert.equal(inserted, false);
 });
+
+test('GDELT rate-limit backoff: respects Retry-After, uses >=5s backoff with jitter on 429, and isolates topic failures', async () => {
+    const store = new InMemoryMarketIntelligenceStore();
+    const retryDelays: number[] = [];
+    let topicIndex = 0;
+    let callCount = 0;
+
+    const gdelt = new GdeltNewsAdapter({
+        maxRetries: 2,
+        sleepFn: async (ms) => {
+            retryDelays.push(ms);
+        },
+        fetchFn: async (url) => {
+            callCount += 1;
+            const urlStr = String(url);
+            // Topic 1 fails permanently (429 + Retry-After: 7, then 500s)
+            if (urlStr.includes('topic-one')) {
+                if (callCount === 1) {
+                    return new Response('rate limit', {
+                        status: 429,
+                        headers: { 'Retry-After': '7' },
+                    });
+                }
+                if (callCount === 2) {
+                    return new Response('rate limit', { status: 429 });
+                }
+                return new Response('upstream error', { status: 503 });
+            }
+            // Topic 2 and Topic 3 succeed on first try with distinct realistic headlines
+            topicIndex += 1;
+            const titles = [
+                'Acme Cloud Launches Enterprise AI Pricing Tier',
+                'Global Semiconductor Supply Chain Faces Port Delays',
+            ];
+            return new Response(
+                JSON.stringify({
+                    articles: [
+                        {
+                            url: `https://reuters.com/tech/signal-${topicIndex}`,
+                            title: titles[topicIndex - 1] ?? `Enterprise Market Update ${topicIndex}`,
+                            seendate: '20261207T120000Z',
+                            domain: 'reuters.com',
+                            language: 'English',
+                        },
+                    ],
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+        },
+    });
+
+    const topicDelays: number[] = [];
+    const ingestionService = new MarketNewsIngestionService({
+        store,
+        adapters: [gdelt],
+    });
+    const worker = new MarketIngestionWorker({
+        store,
+        ingestionService,
+        config: {
+            enabled: false,
+            topics: ['topic-one', 'topic-two', 'topic-three'],
+            intervalMinutes: 60,
+            interTopicDelayMs: 5_500,
+        },
+        sleepFn: async (ms) => {
+            topicDelays.push(ms);
+        },
+        instanceId: 'worker-pacing-test',
+    });
+
+    await worker.initialize();
+    const tick = await worker.runTick({ force: true, nowIso: '2026-12-07T12:00:00.000Z' });
+
+    // Topic 1 failed, but topics 2 & 3 still ran and persisted articles
+    assert.equal(tick.executed, true);
+    assert.equal(tick.topicsProcessed, 3);
+    assert.equal(tick.totalArticlesFetched, 2);
+    assert.equal(tick.totalEventsCreated, 2);
+    assert.equal(tick.errors.length, 1);
+
+    // Retry delays: first honored Retry-After: 7 (7000ms), second used 429 exponential backoff (>=10000ms)
+    assert.equal(retryDelays.length, 2);
+    assert.equal(retryDelays[0], 7000);
+    assert.ok(retryDelays[1] >= 10_000 && retryDelays[1] <= 11_000);
+
+    // Inter-topic pacing waited 5500ms before topic 2 and topic 3
+    assert.deepEqual(topicDelays, [5_500, 5_500]);
+});

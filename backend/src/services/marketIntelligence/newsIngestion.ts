@@ -47,15 +47,50 @@ function defaultSleep(ms: number): Promise<void> {
     return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function parseRetryAfterMs(retryAfterHeader: string | null): number | null {
+    if (!retryAfterHeader) return null;
+    const trimmed = retryAfterHeader.trim();
+    if (!trimmed) return null;
+    const seconds = Number(trimmed);
+    if (Number.isFinite(seconds) && seconds >= 0) {
+        return Math.min(30_000, Math.max(5_000, Math.round(seconds * 1000)));
+    }
+    const parsedDate = Date.parse(trimmed);
+    if (Number.isFinite(parsedDate)) {
+        const delta = parsedDate - Date.now();
+        if (delta > 0) return Math.min(30_000, Math.max(5_000, delta));
+    }
+    return null;
+}
+
+function computeRetryDelayMs(
+    attempt: number,
+    options: { isRateLimited: boolean; retryAfterMs?: number | null }
+): number {
+    if (options.isRateLimited) {
+        if (typeof options.retryAfterMs === 'number' && options.retryAfterMs > 0) {
+            return options.retryAfterMs;
+        }
+        const base = Math.min(30_000, 5_000 * 2 ** (attempt - 1));
+        const jitter = Math.floor(Math.random() * 1_000);
+        return Math.min(30_000, base + jitter);
+    }
+    const base = Math.min(15_000, 1_000 * 2 ** (attempt - 1));
+    const jitter = Math.floor(Math.random() * 500);
+    return Math.min(15_000, base + jitter);
+}
+
 async function fetchWithRetry(
     url: string,
     init: RequestInit,
     opts: { fetchFn: FetchLike; sleepFn: (ms: number) => Promise<void>; timeoutMs: number; maxRetries: number }
 ): Promise<Response> {
     let lastErr: unknown;
+    let nextDelayMs = 0;
+
     for (let attempt = 0; attempt <= opts.maxRetries; attempt += 1) {
         if (attempt > 0) {
-            await opts.sleepFn(Math.min(4000, 250 * 2 ** (attempt - 1)));
+            await opts.sleepFn(nextDelayMs);
         }
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), opts.timeoutMs);
@@ -63,8 +98,18 @@ async function fetchWithRetry(
             const res = await opts.fetchFn(url, { ...init, signal: controller.signal });
             clearTimeout(timer);
             if (res.status === 429 || res.status >= 500) {
+                const isRateLimited = res.status === 429;
+                const retryAfterMs = isRateLimited
+                    ? parseRetryAfterMs(res.headers.get('retry-after'))
+                    : null;
                 lastErr = new Error(`HTTP ${res.status} from news provider`);
-                if (attempt < opts.maxRetries) continue;
+                if (attempt < opts.maxRetries) {
+                    nextDelayMs = computeRetryDelayMs(attempt + 1, {
+                        isRateLimited,
+                        retryAfterMs,
+                    });
+                    continue;
+                }
                 throw lastErr;
             }
             return res;
@@ -72,6 +117,7 @@ async function fetchWithRetry(
             clearTimeout(timer);
             lastErr = err;
             if (attempt >= opts.maxRetries) throw lastErr;
+            nextDelayMs = computeRetryDelayMs(attempt + 1, { isRateLimited: false });
         }
     }
     throw lastErr instanceof Error ? lastErr : new Error('News provider request failed');
@@ -91,8 +137,8 @@ export class GdeltNewsAdapter implements NewsProviderAdapter {
     constructor(opts: NewsAdapterOptions = {}) {
         this.fetchFn = opts.fetchFn ?? fetch;
         this.sleepFn = opts.sleepFn ?? defaultSleep;
-        this.timeoutMs = opts.timeoutMs ?? 12_000;
-        this.maxRetries = opts.maxRetries ?? 2;
+        this.timeoutMs = opts.timeoutMs ?? 25_000;
+        this.maxRetries = opts.maxRetries ?? 3;
     }
 
     isConfigured(): boolean {
@@ -119,7 +165,13 @@ export class GdeltNewsAdapter implements NewsProviderAdapter {
 
         const res = await fetchWithRetry(
             `https://api.gdeltproject.org/api/v2/doc/doc?${params.toString()}`,
-            { method: 'GET' },
+            {
+                method: 'GET',
+                headers: {
+                    'User-Agent': 'Q-Simutron-MarketIntel/1.0',
+                    Accept: 'application/json',
+                },
+            },
             {
                 fetchFn: this.fetchFn,
                 sleepFn: this.sleepFn,
@@ -132,7 +184,8 @@ export class GdeltNewsAdapter implements NewsProviderAdapter {
             throw new Error(`GDELT request failed with HTTP ${res.status}`);
         }
 
-        const payload = (await res.json()) as {
+        const rawText = await res.text();
+        let payload: {
             articles?: Array<{
                 url?: string;
                 title?: string;
@@ -141,6 +194,11 @@ export class GdeltNewsAdapter implements NewsProviderAdapter {
                 language?: string;
             }>;
         };
+        try {
+            payload = JSON.parse(rawText);
+        } catch {
+            throw new Error(`GDELT returned non-JSON response: ${rawText.slice(0, 120)}`);
+        }
 
         const rawList = Array.isArray(payload?.articles) ? payload.articles : [];
         const articles: RawIngestedArticle[] = rawList
