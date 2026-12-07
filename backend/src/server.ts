@@ -19,11 +19,13 @@ import { resourcesRouter } from './routes/resources.js';
 import { agentsRouter } from './routes/agents.js';
 import { researchRouter } from './routes/research.js';
 import { monitoringRouter } from './routes/monitoring.js';
+import { competitorsRouter } from './routes/competitors.js';
 import { paymentsRouter, razorpayWebhookHandler } from './routes/payments.js';
 import { privacyConsentRouter } from './routes/privacyConsent.js';
 import { enterpriseConnectorsRouter } from './routes/enterpriseConnectors.js';
 import { documentsRouter } from './routes/documents.js';
 import { marketIntelligenceRouter } from './routes/marketIntelligence.js';
+import { startCompetitorMonitor, stopCompetitorMonitor } from './services/competitorMonitor.js';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -85,6 +87,7 @@ app.use('/api/agents', requireAuth, agentsRouter);
 app.use('/api', requireAuth, resourcesRouter);
 app.use('/api/research', requireAuth, researchRouter);
 app.use('/api/monitoring', requireAuth, requireAdmin, monitoringRouter);
+app.use('/api/competitors', requireAuth, competitorsRouter);
 app.use('/api/payments', requireAuth, paymentsRouter);
 app.use('/api/privacy', requireAuth, privacyConsentRouter);
 app.use('/api/enterprise-connectors', requireAuth, enterpriseConnectorsRouter);
@@ -122,14 +125,17 @@ server.listen(config.port, '0.0.0.0', () => {
     console.log(`║     WebSocket: ws://localhost:${config.port}/ws          ║`);
     console.log(`║     CORS Origin: ${config.corsOrigin.padEnd(28)} ║`);
     console.log(`╚════════════════════════════════════════════════╝\n`);
+    startCompetitorMonitor();
 });
 
 process.on('SIGTERM', () => {
     console.log('[Server] SIGTERM received, shutting down...');
+    stopCompetitorMonitor();
     server.close(() => process.exit(0));
 });
 
 process.on('SIGINT', () => {
     console.log('[Server] SIGINT received, shutting down...');
+    stopCompetitorMonitor();
     server.close(() => process.exit(0));
 });
