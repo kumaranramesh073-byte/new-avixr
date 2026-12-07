@@ -861,3 +861,171 @@ export async function verifyPaymentApi(params: {
         body: JSON.stringify(params),
     });
 }
+
+// ─── Business DNA Version History & Market Intelligence API ──────────────────
+
+export async function getDnaHistoryApi(limit = 20): Promise<{
+    versions: Array<{
+        id?: string;
+        userId?: string;
+        companyName: string;
+        companyWebsite: string;
+        companyDescription: string;
+        industry: string;
+        teamSize: string;
+        goals: string[];
+        isActive?: boolean;
+        createdAt?: string;
+        updatedAt?: string;
+    }>;
+    count: number;
+}> {
+    return authedJson(`/dna/history?limit=${limit}`);
+}
+
+export interface MarketIntelSourceStatus {
+    sourceName: 'gdelt' | 'newsapi' | 'rss';
+    enabled: boolean;
+    intervalMinutes: number;
+    retentionDays: number;
+    status: 'idle' | 'running' | 'healthy' | 'degraded' | 'error';
+    lastRunAt: string | null;
+    lastSuccessAt: string | null;
+    lastError: string | null;
+}
+
+export interface MarketIntelStatusResponse {
+    schedulerEnabled: boolean;
+    continuous24x7Guaranteed: boolean;
+    intervalMinutes: number;
+    retentionDays: number;
+    sources: MarketIntelSourceStatus[];
+    recentRuns: Array<{
+        id: string;
+        sourceName: string;
+        status: string;
+        startedAt: string;
+        articlesFetched: number;
+        eventsCreated: number;
+        errorMessage: string | null;
+    }>;
+}
+
+export interface MarketNewsArticleItem {
+    id: string;
+    providerName: string;
+    title: string;
+    summary: string;
+    url: string;
+    sourceDomain: string | null;
+    publishedAt: string | null;
+    ingestedAt: string;
+    corroboratingSources: Array<{ providerName: string; url: string; sourceDomain: string | null }>;
+}
+
+export interface MarketEventItem {
+    id: string;
+    canonicalTitle: string;
+    summary: string;
+    category: string;
+    entities: string[];
+    eventDate: string;
+    sourceCount: number;
+    evidenceConfidence: number;
+    sourceCitations: Array<{ url: string; sourceDomain: string | null; providerName: string }>;
+    dnaRelevance?: {
+        relevanceScore: number;
+        explanation: string;
+        matchedAttributes: Array<{ attribute: string; matchedTerms: string[]; weight: number }>;
+        opportunities: string[];
+        threats: string[];
+        estimatedBusinessImpact: string;
+    };
+}
+
+export interface MarketWeakSignalItem {
+    id: string;
+    signalType: 'patent' | 'research' | 'hiring';
+    source: string;
+    timestamp: string | null;
+    entity: string;
+    title: string;
+    evidence: string;
+    sourceUrl: string | null;
+    relevance: number;
+    signalStrength: number;
+    explanation: string;
+    limitations: string[];
+    disclaimer: string;
+}
+
+export interface CompetitorForecastItem {
+    id: string;
+    competitorEntity: string;
+    predictedAction: string;
+    probabilityEstimate: number | null;
+    historicalBaseRate: number | null;
+    forecastHorizon: string;
+    version: number;
+    insufficientEvidence: boolean;
+    observedFacts: string[];
+    assumptions: string[];
+    alternativeExplanations: string[];
+    uncertaintyNotes: string;
+    actualOutcome: boolean | null;
+    brierScore: number | null;
+}
+
+export async function getMarketIntelStatusApi(): Promise<MarketIntelStatusResponse> {
+    return authedJson('/market-intelligence/status');
+}
+
+export async function triggerMarketIntelIngestApi(query: string, pageSize = 20) {
+    return authedJson('/market-intelligence/ingest', {
+        method: 'POST',
+        body: JSON.stringify({ query, pageSize }),
+    });
+}
+
+export async function listMarketNewsApi(limit = 30): Promise<{ articles: MarketNewsArticleItem[]; count: number }> {
+    return authedJson(`/market-intelligence/news?limit=${limit}`);
+}
+
+export async function listMarketEventsApi(
+    includeDnaRelevance = true,
+    limit = 30
+): Promise<{ events: MarketEventItem[]; count: number }> {
+    return authedJson(
+        `/market-intelligence/events?includeDnaRelevance=${includeDnaRelevance}&limit=${limit}`
+    );
+}
+
+export async function simulateMarketEventApi(eventId: string): Promise<{ simulation: Record<string, any> }> {
+    return authedJson(`/market-intelligence/events/${encodeURIComponent(eventId)}/simulate`, {
+        method: 'POST',
+        body: JSON.stringify({}),
+    });
+}
+
+export async function listMarketWeakSignalsApi(
+    type?: 'patent' | 'research' | 'hiring'
+): Promise<{ signals: MarketWeakSignalItem[]; count: number }> {
+    const q = type ? `?type=${encodeURIComponent(type)}` : '';
+    return authedJson(`/market-intelligence/weak-signals${q}`);
+}
+
+export async function collectMarketWeakSignalsApi(entity: string, greenhouseBoardToken?: string) {
+    return authedJson('/market-intelligence/weak-signals/collect', {
+        method: 'POST',
+        body: JSON.stringify({ entity, greenhouseBoardToken }),
+    });
+}
+
+export async function listCompetitorForecastsApi(competitor?: string): Promise<{
+    forecasts: CompetitorForecastItem[];
+    count: number;
+    calibration: { totalForecasts: number; resolvedCount: number; meanBrierScore: number | null };
+}> {
+    const q = competitor ? `?competitor=${encodeURIComponent(competitor)}` : '';
+    return authedJson(`/market-intelligence/forecasts${q}`);
+}

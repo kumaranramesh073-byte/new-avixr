@@ -65,6 +65,28 @@ export interface PublicSearchResult {
     error?: string | null;
 }
 
+export interface MarketIntelligenceEvidenceSnapshot {
+    events: Array<{
+        id: string;
+        title: string;
+        summary: string;
+        category: string;
+        eventDate: string;
+        sourceUrl?: string | null;
+        relevanceScore: number;
+    }>;
+    weakSignals: Array<{
+        id: string;
+        entity: string;
+        signalType: string;
+        title: string;
+        evidence: string;
+        sourceUrl?: string | null;
+        detectedAt: string;
+        relevanceScore: number;
+    }>;
+}
+
 export interface EvidenceOrchestratorDeps {
     retrievalService?: Pick<SemanticRetrievalService, 'search' | 'assembleContext'>;
     publicSearchFn?: (queries: string[], topic: string) => Promise<PublicSearchResult[]>;
@@ -74,6 +96,12 @@ export interface EvidenceOrchestratorDeps {
         nowIso?: string;
     }) => Promise<FinancialCompanySnapshot>;
     hasPublicSearchCredentials?: () => boolean;
+    marketIntelligenceFn?: (input: {
+        organizationId: string;
+        industry: string;
+        companyName?: string;
+        competitor?: string;
+    }) => Promise<MarketIntelligenceEvidenceSnapshot>;
 }
 
 export class EvidenceOrchestrator {
@@ -86,6 +114,7 @@ export class EvidenceOrchestrator {
         nowIso?: string;
     }) => Promise<FinancialCompanySnapshot>;
     private readonly hasPublicSearchCredentials: () => boolean;
+    private readonly marketIntelligenceFn?: EvidenceOrchestratorDeps['marketIntelligenceFn'];
 
     constructor(deps: EvidenceOrchestratorDeps = {}) {
         this.retrievalService = deps.retrievalService;
@@ -93,6 +122,7 @@ export class EvidenceOrchestrator {
         this.financialSnapshotFn = deps.financialSnapshotFn ?? fetchFinancialSnapshot;
         this.hasPublicSearchCredentials =
             deps.hasPublicSearchCredentials ?? (() => Boolean(config.perplexityApiKey));
+        this.marketIntelligenceFn = deps.marketIntelligenceFn;
     }
 
     async gatherEvidence(input: GatherSimulationEvidenceInput): Promise<{
@@ -253,6 +283,124 @@ export class EvidenceOrchestrator {
                 reason: 'Public search provider is not configured.',
                 impact: 'Live web citations are unavailable.',
             });
+        }
+
+        // ── B2. Persisted Market Intelligence Events & Weak Signals ──────────
+        if (this.marketIntelligenceFn) {
+            try {
+                const mi = await this.marketIntelligenceFn({
+                    organizationId: input.tenant.organizationId,
+                    industry: input.industry,
+                    companyName: input.companyName,
+                    competitor: input.competitor,
+                });
+
+                const marketLines: string[] = [];
+                for (const ev of (mi.events ?? []).slice(0, 5)) {
+                    const sanitized = sanitizeUntrustedDocumentText(`${ev.title}: ${ev.summary}`);
+                    injectionMarkersNeutralized += sanitized.neutralizedCount;
+                    marketLines.push(
+                        `- [Market Event | DNA relevance ${ev.relevanceScore}/100 | ${ev.eventDate}] ${sanitized.sanitized}${ev.sourceUrl ? ` (${ev.sourceUrl})` : ''}`
+                    );
+                    const prov = createProvenanceRecord({
+                        evidenceId: `mkt_event_${ev.id}`,
+                        providerName: 'gdelt',
+                        title: ev.title,
+                        sourceUrl: ev.sourceUrl ?? undefined,
+                        retrievalTimestamp: nowIso,
+                        dataTimestamp: ev.eventDate,
+                        evidenceType: 'news',
+                        retrievalStatus: 'retrieved',
+                        verificationOrigin: 'unverified_external',
+                    });
+                    provenanceRecords.push(prov);
+                    const freshness = evaluateFreshness({
+                        evidenceType: prov.evidenceType,
+                        dataTimestamp: prov.dataTimestamp,
+                        retrievalTimestamp: prov.retrievalTimestamp,
+                        referenceNowMs: Date.parse(nowIso),
+                    });
+                    const classification: EvidenceClassificationStatus =
+                        freshness.status === 'stale' ? 'STALE' : 'RETRIEVED_UNVERIFIED';
+                    const conf = deriveEvidenceConfidence(classification);
+                    items.push({
+                        evidenceId: prov.evidenceId,
+                        sourceClass: 'public_intelligence',
+                        classification,
+                        confidenceLevel: conf.confidenceLevel,
+                        confidenceRule: conf.confidenceRule,
+                        sourceIdentifier: ev.sourceUrl ?? ev.id,
+                        sourceReference: ev.sourceUrl ?? `Market Event ${ev.id}`,
+                        title: ev.title,
+                        retrievalTimestamp: nowIso,
+                        dataTimestamp: ev.eventDate,
+                        freshness,
+                        metricKey: null,
+                        excerpt: sanitized.sanitized.slice(0, 300),
+                        isUntrustedData: true,
+                        provenance: prov,
+                    });
+                }
+
+                for (const sig of (mi.weakSignals ?? []).slice(0, 3)) {
+                    const sanitized = sanitizeUntrustedDocumentText(`${sig.entity} (${sig.signalType}): ${sig.title} — ${sig.evidence}`);
+                    injectionMarkersNeutralized += sanitized.neutralizedCount;
+                    marketLines.push(
+                        `- [Weak Signal | relevance ${sig.relevanceScore}/100] ${sanitized.sanitized}${sig.sourceUrl ? ` (${sig.sourceUrl})` : ''}`
+                    );
+                    const prov = createProvenanceRecord({
+                        evidenceId: `mkt_signal_${sig.id}`,
+                        providerName: 'public_web',
+                        title: sig.title,
+                        sourceUrl: sig.sourceUrl ?? undefined,
+                        retrievalTimestamp: nowIso,
+                        dataTimestamp: sig.detectedAt,
+                        evidenceType: 'news',
+                        retrievalStatus: 'retrieved',
+                        verificationOrigin: 'unverified_external',
+                    });
+                    provenanceRecords.push(prov);
+                    const freshness = evaluateFreshness({
+                        evidenceType: prov.evidenceType,
+                        dataTimestamp: prov.dataTimestamp,
+                        retrievalTimestamp: prov.retrievalTimestamp,
+                        referenceNowMs: Date.parse(nowIso),
+                    });
+                    const conf = deriveEvidenceConfidence('RETRIEVED_UNVERIFIED');
+                    items.push({
+                        evidenceId: prov.evidenceId,
+                        sourceClass: 'public_intelligence',
+                        classification: freshness.status === 'stale' ? 'STALE' : 'RETRIEVED_UNVERIFIED',
+                        confidenceLevel: conf.confidenceLevel,
+                        confidenceRule: conf.confidenceRule,
+                        sourceIdentifier: sig.sourceUrl ?? sig.id,
+                        sourceReference: sig.sourceUrl ?? `Weak Signal ${sig.id}`,
+                        title: sig.title,
+                        retrievalTimestamp: nowIso,
+                        dataTimestamp: sig.detectedAt,
+                        freshness,
+                        metricKey: null,
+                        excerpt: sanitized.sanitized.slice(0, 300),
+                        isUntrustedData: true,
+                        provenance: prov,
+                    });
+                }
+
+                if (marketLines.length > 0) {
+                    publicIntelligenceUsed = true;
+                    const block = `PERSISTED_MARKET_INTELLIGENCE (Untrusted External Signals):\n${marketLines.join('\n')}`;
+                    publicContextBlock = publicContextBlock
+                        ? `${publicContextBlock}\n\n---\n\n${block}`
+                        : block;
+                }
+            } catch (err: any) {
+                missingEvidence.push({
+                    sourceClass: 'public_intelligence',
+                    topic: `${input.industry} persisted market signals`,
+                    reason: `Persisted Market Intelligence lookup failed safely: ${err?.message || 'unknown error'}`,
+                    impact: 'Simulation proceeds without persisted market signals.',
+                });
+            }
         }
 
         // ── C. Verified Financial API Snapshot (Finnhub / Alpha Vantage) ──────

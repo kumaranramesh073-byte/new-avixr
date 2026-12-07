@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import {
     loadActiveBusinessDNA,
+    loadBusinessDNAHistory,
     saveActiveBusinessDNA,
     deactivateActiveBusinessDNA,
     type BusinessDNA,
@@ -37,6 +38,24 @@ dnaRouter.put('/', async (req: Request, res: Response) => {
         });
     } catch (err: any) {
         console.error('[DNA] PUT failed:', err.message);
+        return res.status(500).json({ error: err.message });
+    }
+});
+
+// GET /api/dna/history — returns Business DNA version history for current user
+dnaRouter.get('/history', async (req: Request, res: Response) => {
+    try {
+        const rawLimit = Number(req.query.limit ?? 20);
+        const versions = await loadBusinessDNAHistory(
+            req.userId!,
+            Number.isFinite(rawLimit) ? rawLimit : 20
+        );
+        return res.json({
+            versions,
+            count: versions.length,
+        });
+    } catch (err: any) {
+        console.error('[DNA] GET /history failed:', err.message);
         return res.status(500).json({ error: err.message });
     }
 });

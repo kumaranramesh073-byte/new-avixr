@@ -59,16 +59,67 @@ import {
     type GroundedClaimAnnotation,
     type MissingEvidenceNotice,
 } from '../services/evidenceGrounding/index.js';
+import {
+    SupabaseMarketIntelligenceStore,
+    scoreEventAgainstBusinessDna,
+} from '../services/marketIntelligence/index.js';
 
 export const simulateRouter = Router();
 
-function createDefaultEvidenceOrchestrator(): EvidenceOrchestrator {
+function createDefaultEvidenceOrchestrator(
+    persistedDna?: {
+        companyName?: string;
+        industry?: string;
+        companyDescription?: string;
+        goals?: string[];
+    } | null
+): EvidenceOrchestrator {
     const retrievalService = new SemanticRetrievalService({
         vectorStore: new SupabasePgvectorStore(),
         embeddingProvider: new OpenAICompatibleEmbeddingProvider(),
         auditLogger: new DocumentAuditLogger(new SupabaseDocumentAuditSink()),
     });
-    return new EvidenceOrchestrator({ retrievalService });
+    const marketStore = new SupabaseMarketIntelligenceStore();
+    return new EvidenceOrchestrator({
+        retrievalService,
+        marketIntelligenceFn: async ({ organizationId, industry, companyName }) => {
+            const [events, weakSignals] = await Promise.all([
+                marketStore.listEvents(organizationId, 15).catch(() => []),
+                marketStore.listWeakSignals(organizationId).catch(() => []),
+            ]);
+            const dnaProfile = {
+                companyName: persistedDna?.companyName || companyName || 'Enterprise Workspace',
+                industry: persistedDna?.industry || industry || 'Technology',
+                companyDescription: persistedDna?.companyDescription,
+                goals: persistedDna?.goals,
+            };
+            const scoredEvents = events
+                .map((ev) => ({
+                    id: ev.id,
+                    title: ev.canonicalTitle,
+                    summary: ev.summary,
+                    category: ev.category,
+                    eventDate: ev.eventDate,
+                    sourceUrl: ev.sourceCitations[0]?.url ?? null,
+                    relevanceScore: scoreEventAgainstBusinessDna(ev, dnaProfile).relevanceScore,
+                }))
+                .sort((a, b) => b.relevanceScore - a.relevanceScore)
+                .slice(0, 5);
+            return {
+                events: scoredEvents,
+                weakSignals: weakSignals.slice(0, 3).map((sig) => ({
+                    id: sig.id,
+                    entity: sig.entity,
+                    signalType: sig.signalType,
+                    title: sig.title,
+                    evidence: sig.evidence,
+                    sourceUrl: sig.sourceUrl,
+                    detectedAt: sig.detectedAt,
+                    relevanceScore: sig.relevance,
+                })),
+            };
+        },
+    });
 }
 
 interface UserParams {
@@ -197,7 +248,7 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
         const financialProvider: FinancialProviderName | 'auto' =
             rawProvider === 'finnhub' || rawProvider === 'alpha_vantage' ? rawProvider : 'auto';
 
-        const orchestrator = createDefaultEvidenceOrchestrator();
+        const orchestrator = createDefaultEvidenceOrchestrator(persistedDNA);
         const { bundle: evidenceBundle, financialSnapshot: financial_data } =
             await orchestrator.gatherEvidence({
                 tenant: {
