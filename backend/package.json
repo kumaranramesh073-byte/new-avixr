@@ -11,7 +11,7 @@
         "start": "node dist/server.js",
         "worker:market-intel": "node dist/workers/marketIntelligenceWorker.js",
         "build": "tsc",
-        "test": "tsx --test tests/change1.test.ts tests/razorpayPayments.test.ts tests/accuracyNoFakeData.test.ts tests/math.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts tests/enterpriseConnectorFoundation.test.ts tests/snowflakeConnector.test.ts tests/documentIngestion.test.ts tests/pgvectorRag.test.ts tests/evidenceGrounding.test.ts tests/marketIntelligence.test.ts",
+        "test": "tsx --test tests/change1.test.ts tests/dnaDiscovery.test.ts tests/razorpayPayments.test.ts tests/accuracyNoFakeData.test.ts tests/math.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts tests/enterpriseConnectorFoundation.test.ts tests/snowflakeConnector.test.ts tests/documentIngestion.test.ts tests/pgvectorRag.test.ts tests/evidenceGrounding.test.ts tests/marketIntelligence.test.ts",
         "test:coverage": "node --experimental-test-coverage --import tsx --test tests/math.test.ts tests/accuracyNoFakeData.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts tests/enterpriseConnectorFoundation.test.ts tests/snowflakeConnector.test.ts tests/documentIngestion.test.ts tests/pgvectorRag.test.ts tests/evidenceGrounding.test.ts tests/marketIntelligence.test.ts"
     },
     "dependencies": {

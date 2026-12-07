@@ -128,6 +128,10 @@ export interface DiscoveredBusinessDNA {
         unknownFields: string[];
         evidenceByField: Record<string, string>;
     };
+    confidenceScore?: number;
+    confidenceLevel?: 'high' | 'medium' | 'low';
+    needsUserConfirmation?: boolean;
+    confirmationPrompt?: string;
     warnings: string[];
     error?: string;
 }
@@ -862,7 +866,18 @@ export async function verifyPaymentApi(params: {
     });
 }
 
-// ─── Business DNA Version History & Market Intelligence API ──────────────────
+// ─── Market Intelligence & Brain API ─────────────────────────────────────────
+
+export interface MarketIntelSourceStatus {
+    sourceName: 'gdelt' | 'newsapi' | 'rss';
+    enabled: boolean;
+    intervalMinutes: number;
+    retentionDays: number;
+    status: 'idle' | 'running' | 'healthy' | 'degraded' | 'error';
+    lastRunAt: string | null;
+    lastSuccessAt: string | null;
+    lastError: string | null;
+}
 
 export async function getDnaHistoryApi(limit = 20): Promise<{
     versions: Array<{
@@ -881,17 +896,6 @@ export async function getDnaHistoryApi(limit = 20): Promise<{
     count: number;
 }> {
     return authedJson(`/dna/history?limit=${limit}`);
-}
-
-export interface MarketIntelSourceStatus {
-    sourceName: 'gdelt' | 'newsapi' | 'rss';
-    enabled: boolean;
-    intervalMinutes: number;
-    retentionDays: number;
-    status: 'idle' | 'running' | 'healthy' | 'degraded' | 'error';
-    lastRunAt: string | null;
-    lastSuccessAt: string | null;
-    lastError: string | null;
 }
 
 export interface MarketIntelStatusResponse {

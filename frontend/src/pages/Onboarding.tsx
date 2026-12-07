@@ -6,8 +6,9 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ChevronRight, ChevronLeft, Zap, Check } from 'lucide-react';
+import { ChevronRight, ChevronLeft, Zap, Check, Globe, Sparkles, AlertCircle } from 'lucide-react';
 import { useAuthStore, type BusinessDNA } from '../store/authStore';
+import { discoverBusinessDNA, type DiscoveredBusinessDNA } from '../api/client';
 
 // ─── Section definitions ──────────────────────────────────────────────────────
 
@@ -90,6 +91,52 @@ export default function Onboarding() {
     const [teamSize, setTeamSize] = useState('');
     const [goals, setGoals] = useState<string[]>([]);
 
+    // Smart Website Discovery state
+    const [isDiscovering, setIsDiscovering] = useState(false);
+    const [discoveryError, setDiscoveryError] = useState<string | null>(null);
+    const [discoveryResult, setDiscoveryResult] = useState<DiscoveredBusinessDNA | null>(null);
+    const [saveSuccess, setSaveSuccess] = useState(false);
+
+    const handleDiscoverWebsite = async () => {
+        const target = companyWebsite.trim();
+        if (!target) {
+            setDiscoveryError('Please enter your company website URL first.');
+            return;
+        }
+        setIsDiscovering(true);
+        setDiscoveryError(null);
+        try {
+            const res = await discoverBusinessDNA(target);
+            setDiscoveryResult(res);
+            if (!res.discovered && (res.scrapeStatus === 'invalid_url' || res.scrapeStatus === 'blocked' || res.scrapeStatus === 'unreachable')) {
+                setDiscoveryError(res.error || `Could not extract data from website (${res.scrapeStatus}).`);
+                return;
+            }
+            if (res.finalUrl || res.websiteUrl) {
+                setCompanyWebsite(res.finalUrl || res.websiteUrl);
+            }
+            if (res.businessName) setCompanyName(res.businessName);
+            if (res.companyDescription) setCompanyDescription(res.companyDescription);
+            if (res.industry) {
+                const matched = INDUSTRIES.find(i => i.toLowerCase() === res.industry!.toLowerCase());
+                setIndustry(matched || res.industry);
+            }
+            if (res.suggestedTeamSize && TEAM_OPTIONS.includes(res.suggestedTeamSize)) {
+                setTeamSize(res.suggestedTeamSize);
+            }
+            if (res.suggestedGoals.length > 0) {
+                const matchedGoals = GOALS.filter(g =>
+                    res.suggestedGoals.some(sg => sg.toLowerCase() === g.toLowerCase())
+                );
+                if (matchedGoals.length > 0) setGoals(matchedGoals);
+            }
+        } catch (err: any) {
+            setDiscoveryError(err?.message || 'Website discovery failed');
+        } finally {
+            setIsDiscovering(false);
+        }
+    };
+
     const canAdvance = [
         !!industry && !!companyName.trim(),
         !!teamSize,
@@ -119,7 +166,8 @@ export default function Onboarding() {
         };
         try {
             await completeOnboarding(dna);
-            navigate('/morning');
+            setSaveSuccess(true);
+            setTimeout(() => navigate('/morning'), 400);
         } catch (err: any) {
             setSubmitError(err?.message || 'Failed to save Business DNA to server');
             setIsSubmitting(false);
@@ -211,7 +259,78 @@ export default function Onboarding() {
 
                         {/* ── SECTION A: Company + Industry ── */}
                         {step === 0 && (
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: 22 }}>
+                                <div style={{
+                                    padding: '14px 16px', borderRadius: 12,
+                                    background: '#ffffff', border: '1.5px solid #c7d2fe',
+                                }}>
+                                    <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13, fontWeight: 700, color: '#4338ca', marginBottom: 8 }}>
+                                        <Globe size={14} /> Smart Business DNA Discovery (Enter Website URL)
+                                    </label>
+                                    <div style={{ display: 'flex', gap: 8 }}>
+                                        <input
+                                            type="url"
+                                            value={companyWebsite}
+                                            onChange={e => setCompanyWebsite(e.target.value)}
+                                            placeholder="https://yourcompany.com"
+                                            style={{
+                                                flex: 1, boxSizing: 'border-box', padding: '10px 12px',
+                                                borderRadius: 8, background: '#f8fafc',
+                                                border: '1.5px solid #e5e7eb', color: '#111827',
+                                                fontSize: 13.5, fontFamily: 'inherit', outline: 'none',
+                                            }}
+                                        />
+                                        <button
+                                            type="button"
+                                            onClick={handleDiscoverWebsite}
+                                            disabled={isDiscovering || !companyWebsite.trim()}
+                                            style={{
+                                                padding: '10px 14px', borderRadius: 8, border: 'none',
+                                                background: isDiscovering || !companyWebsite.trim() ? '#e5e7eb' : '#4f46e5',
+                                                color: isDiscovering || !companyWebsite.trim() ? '#6b7280' : '#ffffff',
+                                                cursor: isDiscovering || !companyWebsite.trim() ? 'not-allowed' : 'pointer',
+                                                fontSize: 13, fontWeight: 600, fontFamily: 'inherit',
+                                                display: 'flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap',
+                                            }}
+                                        >
+                                            <Sparkles size={14} />
+                                            {isDiscovering ? 'Discovering...' : 'Auto-Discover DNA'}
+                                        </button>
+                                    </div>
+                                    {discoveryError && (
+                                        <div style={{ marginTop: 8, display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: '#b91c1c' }}>
+                                            <AlertCircle size={13} /> {discoveryError}
+                                        </div>
+                                    )}
+                                    {discoveryResult && !discoveryError && (
+                                        <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid #e5e7eb', fontSize: 12, color: '#374151' }}>
+                                            <div style={{ fontWeight: 600, marginBottom: 4, color: '#1e293b' }}>
+                                                Discovery Status: {discoveryResult.scrapeStatus} ({discoveryResult.extractedTextLength} chars read)
+                                                {discoveryResult.aiExtractionUsed ? ' · AI + Metadata' : ' · Deterministic Metadata'}
+                                                {typeof discoveryResult.confidenceScore === 'number' && ` · Confidence: ${discoveryResult.confidenceScore}% (${discoveryResult.confidenceLevel})`}
+                                            </div>
+                                            {discoveryResult.needsUserConfirmation && discoveryResult.confirmationPrompt && (
+                                                <div style={{ color: '#92400e', background: '#fef3c7', padding: '6px 8px', borderRadius: 6, marginBottom: 6 }}>
+                                                    <strong>Confirmation needed:</strong> {discoveryResult.confirmationPrompt}
+                                                </div>
+                                            )}
+                                            {discoveryResult.warnings.length > 0 && (
+                                                <div style={{ color: '#92400e', marginBottom: 4 }}>
+                                                    {discoveryResult.warnings.join(' ')}
+                                                </div>
+                                            )}
+                                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, marginTop: 6, fontSize: 11.5 }}>
+                                                <div><strong>Products:</strong> {discoveryResult.products.length > 0 ? discoveryResult.products.join(', ') : 'Unknown'}</div>
+                                                <div><strong>Services:</strong> {discoveryResult.services.length > 0 ? discoveryResult.services.join(', ') : 'Unknown'}</div>
+                                                <div><strong>Target Customers:</strong> {discoveryResult.targetCustomers.length > 0 ? discoveryResult.targetCustomers.join(', ') : 'Unknown'}</div>
+                                                <div><strong>Business Model:</strong> {discoveryResult.businessModel || 'Unknown'}</div>
+                                                <div><strong>Markets:</strong> {discoveryResult.geographicMarkets.length > 0 ? discoveryResult.geographicMarkets.join(', ') : 'Unknown'}</div>
+                                                <div><strong>Unknown Fields:</strong> {discoveryResult.provenance.unknownFields.length} (review below)</div>
+                                            </div>
+                                        </div>
+                                    )}
+                                </div>
+
                                 <div>
                                     <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 8 }}>
                                         Company name <span style={{ color: '#ef4444' }}>*</span>
@@ -221,25 +340,6 @@ export default function Onboarding() {
                                         value={companyName}
                                         onChange={e => setCompanyName(e.target.value)}
                                         placeholder="e.g. Tesla, Zomato, Acme Logistics…"
-                                        style={{
-                                            width: '100%', boxSizing: 'border-box', padding: '12px 14px',
-                                            borderRadius: 10, background: '#ffffff',
-                                            border: '1.5px solid #e5e7eb', color: '#111827',
-                                            fontSize: 14, fontFamily: 'inherit', outline: 'none',
-                                        }}
-                                        onFocus={e => (e.target.style.borderColor = '#6366f1')}
-                                        onBlur={e => (e.target.style.borderColor = '#e5e7eb')}
-                                    />
-                                </div>
-                                <div>
-                                    <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#374151', marginBottom: 8 }}>
-                                        Company website <span style={{ color: '#9ca3af', fontWeight: 400 }}>(optional)</span>
-                                    </label>
-                                    <input
-                                        type="url"
-                                        value={companyWebsite}
-                                        onChange={e => setCompanyWebsite(e.target.value)}
-                                        placeholder="e.g. https://www.tesla.com"
                                         style={{
                                             width: '100%', boxSizing: 'border-box', padding: '12px 14px',
                                             borderRadius: 10, background: '#ffffff',
@@ -287,6 +387,11 @@ export default function Onboarding() {
                                             </button>
                                         ))}
                                     </div>
+                                    {industry && !INDUSTRIES.includes(industry) && (
+                                        <p style={{ marginTop: 8, fontSize: 12, color: '#4f46e5' }}>
+                                            Discovered industry: <strong>{industry}</strong> (or select a preset chip above)
+                                        </p>
+                                    )}
                                 </div>
                             </div>
                         )}
@@ -320,6 +425,11 @@ export default function Onboarding() {
                 {submitError && (
                     <div style={{ marginTop: 14, padding: '10px 14px', borderRadius: 8, background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', fontSize: 12.5 }}>
                         {submitError}
+                    </div>
+                )}
+                {saveSuccess && (
+                    <div style={{ marginTop: 14, padding: '10px 14px', borderRadius: 8, background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', fontSize: 12.5 }}>
+                        Business DNA saved to Supabase successfully. Redirecting...
                     </div>
                 )}
                 <div style={{ display: 'flex', gap: 10, marginTop: 20 }}>
