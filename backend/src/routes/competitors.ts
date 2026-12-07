@@ -13,6 +13,7 @@ import {
   upsertCompetitor,
   type CompetitiveScenarioType,
   type CompetitorClassification,
+  type CompetitorRecord,
   type DiscoveryOrigin,
 } from '../services/competitorIntelligence.js';
 import {
@@ -24,7 +25,11 @@ import {
   FreeLimitReachedError,
 } from '../services/simulationEntitlementService.js';
 
-export const competitorsRouter = Router();
+export interface CompetitorsRouterDeps {
+  getCompetitorById?: typeof getCompetitorById;
+  runCompetitiveScenarioSimulation?: typeof runCompetitiveScenarioSimulation;
+  entitlementService?: Pick<typeof defaultEntitlementService, 'assertAndReserveFreeSlot'>;
+}
 
 const ALLOWED_SCENARIOS = new Set<CompetitiveScenarioType>([
   'price_cut_10',
@@ -73,6 +78,12 @@ function isValidationOrSsrfError(message: string): boolean {
     lower.includes('required')
   );
 }
+
+export function createCompetitorsRouter(deps: CompetitorsRouterDeps = {}): Router {
+  const competitorsRouter = Router();
+  const findCompetitorById = deps.getCompetitorById ?? getCompetitorById;
+  const executeScenarioSimulation = deps.runCompetitiveScenarioSimulation ?? runCompetitiveScenarioSimulation;
+  const entitlementService = deps.entitlementService ?? defaultEntitlementService;
 
 // GET /api/competitors — List all competitors for organization + monitor status
 competitorsRouter.get('/', async (req: Request, res: Response) => {
@@ -373,9 +384,23 @@ competitorsRouter.post('/:id/simulate', async (req: Request, res: Response) => {
   const customDetails =
     typeof req.body?.customDetails === 'string' ? req.body.customDetails.trim().slice(0, 500) : undefined;
 
+  let competitor: CompetitorRecord | null;
+  try {
+    competitor = await findCompetitorById(auth.organizationId, req.params.id);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Failed to load competitor';
+    res.status(500).json({ error: message });
+    return;
+  }
+
+  if (!competitor) {
+    res.status(404).json({ error: 'Competitor not found.' });
+    return;
+  }
+
   let slot;
   try {
-    slot = await defaultEntitlementService.assertAndReserveFreeSlot({
+    slot = await entitlementService.assertAndReserveFreeSlot({
       organizationId: auth.organizationId,
       userId: auth.userId,
       requestKey: req.header('idempotency-key') || undefined,
@@ -395,12 +420,13 @@ competitorsRouter.post('/:id/simulate', async (req: Request, res: Response) => {
   }
 
   try {
-    const simulation = await runCompetitiveScenarioSimulation(
+    const simulation = await executeScenarioSimulation(
       auth.organizationId,
       auth.userId,
       req.params.id,
       scenarioType,
-      customDetails
+      customDetails,
+      competitor
     );
     if (simulation.simulationId) {
       await slot.complete();
@@ -414,3 +440,8 @@ competitorsRouter.post('/:id/simulate', async (req: Request, res: Response) => {
     res.status(message.toLowerCase().includes('not found') ? 404 : 500).json({ error: message });
   }
 });
+
+  return competitorsRouter;
+}
+
+export const competitorsRouter = createCompetitorsRouter();

@@ -285,3 +285,236 @@ test('Competitors router enforces 401 auth, 400 validation/SSRF rejection, and o
         authSrv.close();
     }
 });
+
+test('Competitors /:id/simulate enforces validation, two-tenant 404 ownership before reservation, and entitlement lifecycle', async () => {
+    const express = (await import('express')).default;
+    const net = await import('node:net');
+    const { createCompetitorsRouter } = await import('../src/routes/competitors.js');
+    const {
+        createSimulationEntitlementService,
+        FreeLimitReachedError,
+        MAX_FREE_SIMULATIONS,
+    } = await import('../src/services/simulationEntitlementService.js');
+    type CompetitorRecord = import('../src/services/competitorIntelligence.js').CompetitorRecord;
+    type EntitlementStore = import('../src/services/simulationEntitlementService.js').EntitlementStore;
+
+    const ORG_A = 'org-sim-a';
+    const ORG_B = 'org-sim-b';
+    const USER_A = 'user-sim-a';
+    const USER_B = 'user-sim-b';
+
+    const compA: CompetitorRecord = {
+        id: 'comp-org-a',
+        organizationId: ORG_A,
+        userId: USER_A,
+        competitorName: 'AlphaRival',
+        industry: 'SaaS',
+        threatLevel: 'medium',
+        marketVelocity: 50,
+        discoverySource: 'manual',
+        competitorType: 'direct',
+        websiteUrl: 'https://example.com',
+        websiteAnalysis: null,
+        comparisonReport: null,
+        signals: [],
+        forecasts: [],
+        history: [],
+        lastDetectedAt: null,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+    };
+
+    const competitors = new Map<string, CompetitorRecord>([[compA.id, compA]]);
+    const ledger = new Map<string, { userId: string; status: 'in_flight' | 'completed' | 'released' }>();
+    const usage = new Map<string, { completed: number; inFlight: number }>();
+
+    const store: EntitlementStore = {
+        async getActiveSubscription() {
+            return null;
+        },
+        async getFreeCompletedCount(userId) {
+            return usage.get(userId)?.completed ?? 0;
+        },
+        async reserveSlot({ userId, requestKey }) {
+            reserveCalls.push({ userId, requestKey });
+            const u = usage.get(userId) ?? { completed: 0, inFlight: 0 };
+            const existing = ledger.get(requestKey);
+            if (existing && existing.userId === userId) {
+                if (existing.status === 'in_flight' || existing.status === 'completed') {
+                    return { allowed: true, completedCount: u.completed, alreadyReserved: true };
+                }
+                // Matches Migration 013: released ledger entry cannot be reused
+                return { allowed: false, completedCount: u.completed, alreadyReserved: false };
+            }
+            if (u.completed + u.inFlight >= MAX_FREE_SIMULATIONS) {
+                return { allowed: false, completedCount: u.completed, alreadyReserved: false };
+            }
+            ledger.set(requestKey, { userId, status: 'in_flight' });
+            usage.set(userId, { completed: u.completed, inFlight: u.inFlight + 1 });
+            return { allowed: true, completedCount: u.completed, alreadyReserved: false };
+        },
+        async completeSlot({ userId, requestKey }) {
+            const existing = ledger.get(requestKey);
+            if (!existing || existing.userId !== userId || existing.status !== 'in_flight') return;
+            existing.status = 'completed';
+            const u = usage.get(userId) ?? { completed: 0, inFlight: 0 };
+            usage.set(userId, { completed: u.completed + 1, inFlight: Math.max(0, u.inFlight - 1) });
+        },
+        async releaseSlot({ userId, requestKey }) {
+            const existing = ledger.get(requestKey);
+            if (!existing || existing.userId !== userId || existing.status !== 'in_flight') return;
+            existing.status = 'released';
+            const u = usage.get(userId) ?? { completed: 0, inFlight: 0 };
+            usage.set(userId, { completed: u.completed, inFlight: Math.max(0, u.inFlight - 1) });
+        },
+    };
+
+    const entitlementService = createSimulationEntitlementService(store);
+    const lookupCalls: Array<{ organizationId: string; id: string }> = [];
+    const reserveCalls: Array<{ userId: string; requestKey: string }> = [];
+    let simulateShouldThrow = false;
+    let simulateCalls = 0;
+
+    const router = createCompetitorsRouter({
+        getCompetitorById: async (organizationId, id) => {
+            lookupCalls.push({ organizationId, id });
+            const rec = competitors.get(id);
+            return rec && rec.organizationId === organizationId ? rec : null;
+        },
+        runCompetitiveScenarioSimulation: async (organizationId, _userId, competitorId, scenarioType, _customDetails, prefetched) => {
+            simulateCalls += 1;
+            assert.equal(prefetched?.id, competitorId);
+            assert.equal(prefetched?.organizationId, organizationId);
+            if (simulateShouldThrow) {
+                throw new Error('Simulated engine failure');
+            }
+            return {
+                simulationId: 'sim-row-1',
+                scenarioTitle: `${prefetched!.competitorName}: ${scenarioType}`,
+                assumptions: ['Synthetic test assumption'],
+                simulation: {
+                    causalChain: [],
+                    rippleEffects: [],
+                    systemStability: 0.85,
+                    criticalPaths: [],
+                    summary: 'Synthetic simulation ok',
+                },
+                decisionScore: {
+                    confidence: { score: 80, rationale: 'Test' },
+                    impact: { score: 70, rationale: 'Test' },
+                    urgency: { score: 60, rationale: 'Test' },
+                    feasibility: { score: 75, rationale: 'Test' },
+                    compositeScore: 72,
+                    recommendation: 'Proceed',
+                    executiveSummary: 'Ok',
+                    rank: 'EXECUTE_NOW',
+                    strategies: [],
+                },
+            };
+        },
+        entitlementService,
+    });
+
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+        const tenant = req.header('x-test-tenant') === 'B' ? { u: USER_B, o: ORG_B } : { u: USER_A, o: ORG_A };
+        req.userId = tenant.u;
+        req.organizationId = tenant.o;
+        next();
+    });
+    app.use('/api/competitors', router);
+
+    const srv = http.createServer(app);
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', r));
+    const port = (srv.address() as net.AddressInfo).port;
+    const base = `http://127.0.0.1:${port}/api/competitors`;
+
+    try {
+        // 1. Invalid scenario -> 400 before DB lookup or entitlement reservation
+        const rInvalid = await fetch(`${base}/${compA.id}/simulate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-test-tenant': 'A' },
+            body: JSON.stringify({ scenarioType: 'bad_scenario' }),
+        });
+        assert.equal(rInvalid.status, 400);
+        assert.equal(lookupCalls.length, 0);
+        assert.equal(reserveCalls.length, 0);
+
+        // 2. Cross-tenant B -> A -> 404 before entitlement reservation
+        const rCross = await fetch(`${base}/${compA.id}/simulate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-test-tenant': 'B' },
+            body: JSON.stringify({ scenarioType: 'price_cut_10' }),
+        });
+        assert.equal(rCross.status, 404);
+        assert.equal(reserveCalls.length, 0);
+        assert.equal(simulateCalls, 0);
+        assert.equal((await entitlementService.getEntitlement(ORG_B, USER_B)).freeCompletedCount, 0);
+
+        // 3. Missing competitor -> 404 before entitlement reservation
+        const rMissing = await fetch(`${base}/missing-comp-id/simulate`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-test-tenant': 'A' },
+            body: JSON.stringify({ scenarioType: 'price_cut_10' }),
+        });
+        assert.equal(rMissing.status, 404);
+        assert.equal(reserveCalls.length, 0);
+        assert.equal(simulateCalls, 0);
+
+        // 4. Valid Tenant A simulation -> 200 & consumes exactly 1 entitlement, single lookup
+        lookupCalls.length = 0;
+        const rOk = await fetch(`${base}/${compA.id}/simulate`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-test-tenant': 'A',
+                'idempotency-key': 'req-ok-1',
+            },
+            body: JSON.stringify({ scenarioType: 'price_cut_10' }),
+        });
+        assert.equal(rOk.status, 200);
+        assert.equal(lookupCalls.length, 1);
+        assert.equal(reserveCalls.length, 1);
+        assert.equal(simulateCalls, 1);
+        assert.equal(ledger.get('req-ok-1')?.status, 'completed');
+        const entAfterOk = await entitlementService.getEntitlement(ORG_A, USER_A);
+        assert.equal(entAfterOk.freeCompletedCount, 1);
+        assert.equal(entAfterOk.freeRemaining, 2);
+
+        // 5. Failed simulation -> 500 & releases slot without consuming entitlement
+        simulateShouldThrow = true;
+        const rFail = await fetch(`${base}/${compA.id}/simulate`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-test-tenant': 'A',
+                'idempotency-key': 'req-fail-1',
+            },
+            body: JSON.stringify({ scenarioType: 'price_cut_10' }),
+        });
+        assert.equal(rFail.status, 500);
+        assert.equal(ledger.get('req-fail-1')?.status, 'released');
+        assert.equal(usage.get(USER_A)?.inFlight, 0);
+        assert.equal((await entitlementService.getEntitlement(ORG_A, USER_A)).freeCompletedCount, 1);
+
+        // 6. Released ledger entry cannot be reused as a valid reservation
+        simulateShouldThrow = false;
+        const rReuseReleased = await fetch(`${base}/${compA.id}/simulate`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                'x-test-tenant': 'A',
+                'idempotency-key': 'req-fail-1',
+            },
+            body: JSON.stringify({ scenarioType: 'price_cut_10' }),
+        });
+        assert.equal(rReuseReleased.status, 403);
+        const reuseBody = await rReuseReleased.json();
+        assert.equal(reuseBody.code, new FreeLimitReachedError(0).code);
+        assert.equal(ledger.get('req-fail-1')?.status, 'released');
+        assert.equal((await entitlementService.getEntitlement(ORG_A, USER_A)).freeCompletedCount, 1);
+    } finally {
+        await new Promise<void>((r) => srv.close(() => r()));
+    }
+});

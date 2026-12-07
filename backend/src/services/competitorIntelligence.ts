@@ -975,7 +975,8 @@ export async function runCompetitiveScenarioSimulation(
     userId: string,
     competitorId: string,
     scenarioType: CompetitiveScenarioType,
-    customDetails?: string
+    customDetails?: string,
+    prefetchedCompetitor?: CompetitorRecord | null
 ): Promise<{
     simulationId: string | null;
     scenarioTitle: string;
@@ -983,8 +984,17 @@ export async function runCompetitiveScenarioSimulation(
     simulation: SimulationResult;
     decisionScore: DecisionScore;
 }> {
+    const resolvedPrefetched =
+        prefetchedCompetitor !== undefined
+            ? prefetchedCompetitor &&
+              prefetchedCompetitor.organizationId === organizationId &&
+              prefetchedCompetitor.id === competitorId
+                ? prefetchedCompetitor
+                : null
+            : undefined;
+
     const [competitor, dnaConsent, persistedMarketEvents] = await Promise.all([
-        getCompetitorById(organizationId, competitorId),
+        resolvedPrefetched !== undefined ? Promise.resolve(resolvedPrefetched) : getCompetitorById(organizationId, competitorId),
         isConsentGranted(organizationId, userId, 'business_dna'),
         new SupabaseMarketIntelligenceStore().listEvents(organizationId, 10).catch(() => []),
     ]);
