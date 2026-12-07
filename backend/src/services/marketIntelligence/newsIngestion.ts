@@ -9,6 +9,7 @@
 
 import crypto from 'node:crypto';
 import { deduplicateAndClusterArticles, type IngestionProcessingResult } from './dedupAndClustering.js';
+import { RssFeedAdapter } from './rssFeedAdapter.js';
 import type { MarketIntelligenceStore } from './store.js';
 import type {
     IngestionJobState,
@@ -327,23 +328,30 @@ export class NewsApiAdapter implements NewsProviderAdapter {
 export class MarketNewsIngestionService {
     private readonly store: MarketIntelligenceStore;
     private readonly adapters: NewsProviderAdapter[];
+    private readonly fallbackAdapter: NewsProviderAdapter | null;
     private readonly retentionDays: number;
     private readonly intervalMinutes: number;
 
     constructor(options: {
         store: MarketIntelligenceStore;
         adapters?: NewsProviderAdapter[];
+        fallbackAdapter?: NewsProviderAdapter | null;
         retentionDays?: number;
         intervalMinutes?: number;
     }) {
         this.store = options.store;
         this.adapters = options.adapters ?? [new GdeltNewsAdapter(), new NewsApiAdapter()];
+        this.fallbackAdapter =
+            options.fallbackAdapter === undefined ? new RssFeedAdapter() : options.fallbackAdapter;
         this.retentionDays = Math.max(1, options.retentionDays ?? 90);
         this.intervalMinutes = Math.max(5, options.intervalMinutes ?? 60);
     }
 
     async recoverOnStartup(): Promise<void> {
-        for (const adapter of this.adapters) {
+        const allAdapters = this.fallbackAdapter
+            ? [...this.adapters, this.fallbackAdapter]
+            : this.adapters;
+        for (const adapter of allAdapters) {
             const existing = await this.store.getJobState(adapter.sourceName);
             if (!existing) {
                 await this.store.saveJobState({
@@ -471,6 +479,16 @@ export class MarketNewsIngestionService {
             if (!adapter.isConfigured()) continue;
             results.push(await this.ingestFromSource(adapter, query, options));
         }
+
+        const gdeltResult = results.find((r) => r.run.sourceName === 'gdelt');
+        if (
+            gdeltResult?.run.status === 'failed' &&
+            this.fallbackAdapter &&
+            this.fallbackAdapter.isConfigured()
+        ) {
+            results.push(await this.ingestFromSource(this.fallbackAdapter, query, options));
+        }
+
         return results;
     }
 

@@ -10,7 +10,7 @@ import type { CriticVerificationReport } from '../criticVerifier.js';
 import type { DecisionScore } from '../../engines/decisionScoring.js';
 import type { SimulationResult } from '../../engines/simulationEngine.js';
 
-export type NewsProviderName = 'gdelt' | 'newsapi';
+export type NewsProviderName = 'gdelt' | 'newsapi' | 'rss';
 
 export interface MarketTenantContext {
     organizationId: string;

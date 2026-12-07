@@ -790,6 +790,7 @@ test('GDELT rate-limit backoff: respects Retry-After, uses >=5s backoff with jit
     const ingestionService = new MarketNewsIngestionService({
         store,
         adapters: [gdelt],
+        fallbackAdapter: null,
     });
     const worker = new MarketIngestionWorker({
         store,
@@ -823,4 +824,164 @@ test('GDELT rate-limit backoff: respects Retry-After, uses >=5s backoff with jit
 
     // Inter-topic pacing waited 5500ms before topic 2 and topic 3
     assert.deepEqual(topicDelays, [5_500, 5_500]);
+});
+
+test('RSS/Atom fallback: parses RSS 2.0 & Atom, isolates feed failures, blocks SSRF, deduplicates, and triggers only on GDELT failure', async () => {
+    // 1. SSRF URL validation checks
+    const { RssFeedAdapter, parseRssOrAtomFeed, validatePublicFeedUrl } = await import(
+        '../src/services/marketIntelligence/index.js'
+    );
+    await assert.rejects(() => validatePublicFeedUrl('http://feeds.example.com/rss'), /protocol/i);
+    await assert.rejects(() => validatePublicFeedUrl('https://localhost/feed.xml'), /internal|local/i);
+    await assert.rejects(() => validatePublicFeedUrl('https://127.0.0.1/feed.xml'), /private|reserved/i);
+    await assert.rejects(() => validatePublicFeedUrl('https://169.254.169.254/latest/meta-data'), /private|reserved/i);
+    await assert.rejects(() => validatePublicFeedUrl('https://10.0.0.5/feed.xml'), /private|reserved/i);
+    await assert.rejects(() => validatePublicFeedUrl('https://user:pass@example.com/feed.xml'), /credentials/i);
+
+    // 2. RSS 2.0 + Atom parsing + script sanitization
+    const rssXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <rss version="2.0"><channel><title>Enterprise Tech</title>
+      <item>
+        <title><![CDATA[Acme Cloud Launches <script>alert(1)</script>Zero-Trust Fabric]]></title>
+        <link>https://reuters.com/tech/acme-zero-trust-2026</link>
+        <description><![CDATA[<p>Enterprise AI security release.</p><script>evil()</script>]]></description>
+        <pubDate>Mon, 07 Dec 2026 09:00:00 GMT</pubDate>
+        <guid>rss-item-1</guid>
+      </item>
+    </channel></rss>`;
+    const atomXml = `<?xml version="1.0" encoding="UTF-8"?>
+    <feed xmlns="http://www.w3.org/2005/Atom"><title>Supply Chain Atom</title>
+      <entry>
+        <title>Port Automation Reduces Semiconductor Delays</title>
+        <link rel="alternate" href="https://theregister.com/2026/12/07/port-automation"/>
+        <summary>Global freight throughput improved in Q4.</summary>
+        <updated>2026-12-07T09:15:00Z</updated>
+        <id>atom-item-1</id>
+      </entry>
+    </feed>`;
+
+    const parsedRss = parseRssOrAtomFeed(rssXml, {
+        id: 'rss-1',
+        name: 'RSS 1',
+        url: 'https://reuters.com/rss.xml',
+        category: 'enterprise_technology',
+        domain: 'reuters.com',
+    });
+    assert.equal(parsedRss.length, 1);
+    assert.equal(parsedRss[0].providerName, 'rss');
+    assert.equal(parsedRss[0].title.includes('<script>'), false);
+    assert.equal(parsedRss[0].summary?.includes('evil()'), false);
+
+    const parsedAtom = parseRssOrAtomFeed(atomXml, {
+        id: 'atom-1',
+        name: 'Atom 1',
+        url: 'https://theregister.com/headlines.atom',
+        category: 'supply_chain',
+        domain: 'theregister.com',
+    });
+    assert.equal(parsedAtom.length, 1);
+    assert.equal(parsedAtom[0].url, 'https://theregister.com/2026/12/07/port-automation');
+
+    // 3. Feed failure isolation, 429 retry, timeout/invalid feed, GDELT-to-RSS fallback, and dedup
+    const store = new InMemoryMarketIntelligenceStore();
+    let gdeltShouldFail = true;
+    let rssCalls = 0;
+
+    const gdelt = new GdeltNewsAdapter({
+        maxRetries: 1,
+        sleepFn: async () => {},
+        fetchFn: async () => {
+            if (gdeltShouldFail) {
+                return new Response('rate limit', { status: 429 });
+            }
+            return new Response(
+                JSON.stringify({
+                    articles: [
+                        {
+                            url: 'https://reuters.com/tech/acme-zero-trust-2026', // Duplicate URL already ingested via RSS!
+                            title: 'Acme Cloud Launches Zero-Trust Fabric',
+                            seendate: '20261207T093000Z',
+                            domain: 'reuters.com',
+                            language: 'English',
+                        },
+                    ],
+                }),
+                { status: 200, headers: { 'Content-Type': 'application/json' } }
+            );
+        },
+    });
+
+    const rssAdapter = new RssFeedAdapter({
+        maxRetries: 1,
+        interFeedDelayMs: 0,
+        sleepFn: async () => {},
+        checkDns: false,
+        feeds: [
+            {
+                id: 'bad-feed',
+                name: 'Broken Feed',
+                url: 'https://broken.example.org/rss.xml',
+                category: 'enterprise_technology',
+                domain: 'broken.example.org',
+            },
+            {
+                id: 'good-rss',
+                name: 'Good RSS',
+                url: 'https://reuters.com/rss.xml',
+                category: 'enterprise_technology',
+                domain: 'reuters.com',
+            },
+            {
+                id: 'good-atom',
+                name: 'Good Atom',
+                url: 'https://theregister.com/headlines.atom',
+                category: 'supply_chain',
+                domain: 'theregister.com',
+            },
+        ],
+        fetchFn: async (url) => {
+            rssCalls += 1;
+            const u = String(url);
+            if (u.includes('broken.example.org')) {
+                return new Response('<not-valid-feed/>', { status: 200 });
+            }
+            if (u.includes('reuters.com')) {
+                return new Response(rssXml, { status: 200 });
+            }
+            return new Response(atomXml, { status: 200 });
+        },
+    });
+
+    const service = new MarketNewsIngestionService({
+        store,
+        adapters: [gdelt],
+        fallbackAdapter: rssAdapter,
+    });
+    await service.recoverOnStartup();
+
+    // A) GDELT fails with 429 -> RSS fallback activates, isolates bad-feed, persists 2 articles + 2 events
+    const fallbackRes = await service.ingestAllConfigured('enterprise technology', {
+        nowIso: '2026-12-07T09:45:00.000Z',
+    });
+    assert.equal(fallbackRes.length, 2);
+    assert.equal(fallbackRes[0].run.sourceName, 'gdelt');
+    assert.equal(fallbackRes[0].run.status, 'failed');
+    assert.equal(fallbackRes[1].run.sourceName, 'rss');
+    assert.equal(fallbackRes[1].run.status, 'completed');
+    assert.equal(fallbackRes[1].run.articlesFetched, 2);
+    assert.equal(fallbackRes[1].run.eventsCreated, 2);
+    assert.equal((await store.listRecentNews(10)).length, 2);
+    assert.equal((await store.listEvents(null, 10)).length, 2);
+
+    // B) When GDELT succeeds -> RSS fallback is NOT called, and duplicate URL from GDELT is deduplicated
+    const rssCallsBefore = rssCalls;
+    gdeltShouldFail = false;
+    const primaryRes = await service.ingestAllConfigured('enterprise technology', {
+        nowIso: '2026-12-07T10:00:00.000Z',
+    });
+    assert.equal(primaryRes.length, 1);
+    assert.equal(primaryRes[0].run.sourceName, 'gdelt');
+    assert.equal(primaryRes[0].run.status, 'completed');
+    assert.equal(primaryRes[0].run.articlesDeduplicated, 1);
+    assert.equal(rssCalls, rssCallsBefore);
 });

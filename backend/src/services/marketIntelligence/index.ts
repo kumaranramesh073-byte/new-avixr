@@ -2,6 +2,7 @@ export * from './types.js';
 export * from './store.js';
 export * from './dedupAndClustering.js';
 export * from './newsIngestion.js';
+export * from './rssFeedAdapter.js';
 export * from './dnaRelevanceEngine.js';
 export * from './eventSimulator.js';
 export * from './weakSignalAdapters.js';
