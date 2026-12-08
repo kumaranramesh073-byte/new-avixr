@@ -25,6 +25,7 @@ import { privacyConsentRouter } from './routes/privacyConsent.js';
 import { enterpriseConnectorsRouter } from './routes/enterpriseConnectors.js';
 import { documentsRouter } from './routes/documents.js';
 import { marketIntelligenceRouter } from './routes/marketIntelligence.js';
+import adminRouter from './routes/admin.js';
 import { startCompetitorMonitor, stopCompetitorMonitor } from './services/competitorMonitor.js';
 import path from 'path';
 import fs from 'fs';
@@ -93,6 +94,7 @@ app.use('/api/privacy', requireAuth, privacyConsentRouter);
 app.use('/api/enterprise-connectors', requireAuth, enterpriseConnectorsRouter);
 app.use('/api/documents', requireAuth, documentsRouter);
 app.use('/api/market-intelligence', requireAuth, marketIntelligenceRouter);
+app.use('/api/admin', requireAuth, requireAdmin, adminRouter);
 
 // ─── SPA Fallback ────────────────────────────────────────────────────────────
 
