@@ -371,3 +371,38 @@ test('Additional edge cases: out-of-range composite/FMEA inputs, missing exact_v
     assert.equal(byId.get('strat-unverifiable')?.status, 'UNVERIFIABLE');
     assert.equal(byId.get('strat-verified')?.status, 'VERIFIED');
 });
+
+test('Adversarial: free-text numericValue contradiction is flagged even without structured numericalCheck', () => {
+    const report = verifyClaims({
+        sources: [
+            {
+                url: 'https://sec.gov/Archives/edgar/data/10k',
+                title: 'SEC 10-K',
+                content: 'Apple FY2025 revenue was 391 billion and gross margin was 46.2 percent.',
+                accessible: true,
+            },
+        ],
+        claims: [
+            {
+                id: 'adv-match',
+                agent: 'FinanceAgent',
+                claim: 'Revenue reached 391 billion.',
+                claimType: 'numerical',
+                numericValue: 391,
+                unit: 'USD_B',
+                sourceUrls: ['https://sec.gov/Archives/edgar/data/10k'],
+            },
+            {
+                id: 'adv-hallucinated',
+                agent: 'FinanceAgent',
+                claim: 'Revenue reached 999 billion.',
+                claimType: 'numerical',
+                numericValue: 999,
+                unit: 'USD_B',
+                sourceUrls: ['https://sec.gov/Archives/edgar/data/10k'],
+            },
+        ],
+    });
+    assert.equal(report.summary.verifiedCount, 1);
+    assert.equal(report.summary.contradictoryCount, 1);
+});

@@ -146,8 +146,20 @@ function hasNegationConflict(claim: string, sourceContent: string): boolean {
     return pairs.some(([a, b]) => a.test(c) && b.test(s));
 }
 
+function extractFiniteNumbers(text: string): number[] {
+    const matches = text.match(/-?\d+(?:,\d{3})*(?:\.\d+)?/g);
+    if (!matches) return [];
+    const nums: number[] = [];
+    for (const raw of matches) {
+        const parsed = Number(raw.replace(/,/g, ''));
+        if (Number.isFinite(parsed)) nums.push(parsed);
+    }
+    return nums;
+}
+
 function verifySingleNumericalCheck(
-    claim: VerifiableClaim
+    claim: VerifiableClaim,
+    citedSources: VerifiableSource[] = []
 ): {
     statusOverride?: VerificationStatus;
     checks: string[];
@@ -172,6 +184,22 @@ function verifySingleNumericalCheck(
 
     const nc = claim.numericalCheck;
     if (!nc) {
+        if (claim.numericValue !== undefined && citedSources.length > 0) {
+            const sourceNumbers = citedSources.flatMap(s =>
+                typeof s.content === 'string' ? extractFiniteNumbers(s.content) : []
+            );
+            if (sourceNumbers.length > 0) {
+                const tol = Math.max(0.01, Math.abs(claim.numericValue) * 1e-3);
+                const matched = sourceNumbers.some(n => Math.abs(n - claim.numericValue!) <= tol);
+                if (!matched) {
+                    contradictions.push(
+                        `Reported numericValue (${claim.numericValue}) does not match any number in cited source content.`
+                    );
+                    return { statusOverride: 'CONTRADICTORY', checks, contradictions, missing };
+                }
+                checks.push(`Free-text numeric cross-check matched ${claim.numericValue} in cited source content.`);
+            }
+        }
         return { checks, contradictions, missing };
     }
 
@@ -299,13 +327,16 @@ export function verifyClaims(request: CriticVerificationRequest): CriticVerifica
         const contradictingEvidence: string[] = [];
         const missingInformation: string[] = [];
 
-        const numRes = verifySingleNumericalCheck(claim);
-        contradictingEvidence.push(...numRes.contradictions);
-        missingInformation.push(...numRes.missing);
-
         const citedUrls = Array.isArray(claim.sourceUrls)
             ? claim.sourceUrls.filter(u => typeof u === 'string' && u.trim().length > 0)
             : [];
+        const citedAccessibleSources = sources.filter(
+            s => s.accessible !== false && citedUrls.includes(s.url)
+        );
+
+        const numRes = verifySingleNumericalCheck(claim, citedAccessibleSources);
+        contradictingEvidence.push(...numRes.contradictions);
+        missingInformation.push(...numRes.missing);
 
         let inaccessibleOrMissingSource = false;
         let hasMatchedSource = false;
