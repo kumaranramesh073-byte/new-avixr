@@ -1033,3 +1033,83 @@ export async function listCompetitorForecastsApi(competitor?: string): Promise<{
     const q = competitor ? `?competitor=${encodeURIComponent(competitor)}` : '';
     return authedJson(`/market-intelligence/forecasts${q}`);
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Stage 4: Enterprise Data Connectors (Snowflake, BigQuery, Delta Lake)
+// ═══════════════════════════════════════════════════════════════════════════
+
+export type EnterpriseConnectorType = 'snowflake' | 'bigquery' | 'delta_lake';
+
+export interface EnterpriseConnectorItem {
+    connectorId: string;
+    type: EnterpriseConnectorType;
+    name: string;
+    host?: string;
+    databaseName?: string;
+    schemaName?: string;
+    warehouse?: string;
+    status: 'configured' | 'connected' | 'disconnected' | 'error';
+    updatedAt: string;
+}
+
+export async function listEnterpriseConnectorsApi(): Promise<{ connectors: EnterpriseConnectorItem[] }> {
+    return authedJson('/enterprise-connectors');
+}
+
+export async function createEnterpriseConnectorApi(payload: {
+    type: EnterpriseConnectorType;
+    name: string;
+    host?: string;
+    databaseName?: string;
+    schemaName?: string;
+    warehouse?: string;
+    credentials: Record<string, unknown>;
+}): Promise<{ connector: EnterpriseConnectorItem }> {
+    return authedJson('/enterprise-connectors', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+    });
+}
+
+export async function connectEnterpriseConnectorApi(connectorId: string): Promise<{ status: string }> {
+    return authedJson(`/enterprise-connectors/${encodeURIComponent(connectorId)}/connect`, {
+        method: 'POST',
+    });
+}
+
+export async function checkEnterpriseConnectorHealthApi(connectorId: string): Promise<{
+    healthy: boolean;
+    status: string;
+    latencyMs: number;
+    errorMessage?: string;
+}> {
+    return authedJson(`/enterprise-connectors/${encodeURIComponent(connectorId)}/health`);
+}
+
+export async function discoverEnterpriseConnectorSchemaApi(connectorId: string): Promise<{
+    tables: Array<{ tableName: string; schemaName?: string; columns: Array<{ name: string; dataType: string }> }>;
+}> {
+    return authedJson(`/enterprise-connectors/${encodeURIComponent(connectorId)}/schema`);
+}
+
+export async function queryEnterpriseConnectorApi(
+    connectorId: string,
+    sql: string,
+    maxRows = 50
+): Promise<{
+    columns: string[];
+    rows: Record<string, unknown>[];
+    rowCount: number;
+    truncated: boolean;
+}> {
+    return authedJson(`/enterprise-connectors/${encodeURIComponent(connectorId)}/query`, {
+        method: 'POST',
+        body: JSON.stringify({ sql, maxRows, origin: 'user' }),
+    });
+}
+
+export async function deleteEnterpriseConnectorApi(connectorId: string): Promise<void> {
+    await authedJson(`/enterprise-connectors/${encodeURIComponent(connectorId)}`, {
+        method: 'DELETE',
+    });
+}
