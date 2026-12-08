@@ -608,6 +608,8 @@ export interface ConsentPreferenceItem {
     label: string;
     description: string;
     granted: boolean;
+    consentVersion?: string;
+    policyVersion?: string;
     grantedAt: string | null;
     revokedAt: string | null;
     updatedAt: string | null;
@@ -745,14 +747,110 @@ export async function setConsentPreferenceApi(
 }
 
 export async function deleteAllCustomerDataApi(confirmation: string): Promise<{
-    status: 'completed' | 'partial_failure';
-    details: Record<string, { deleted: boolean; error?: string }>;
+    status: string;
+    request?: DeletionRequestItem;
+    details?: Record<string, { deleted: boolean; error?: string }>;
+    message: string;
+}>;
     message: string;
 }> {
     return authedJson('/account/data', {
         method: 'DELETE',
         body: JSON.stringify({ confirmation }),
     });
+}
+
+
+export interface LegalDocumentStatusItem {
+    documentType: 'terms_of_service' | 'privacy_policy';
+    currentVersion: string;
+    title: string;
+    effectiveAt: string;
+    acceptedVersion: string | null;
+    acceptedAt: string | null;
+    accepted: boolean;
+    reacceptanceRequired: boolean;
+}
+
+export interface LegalAcceptanceStatusResponse {
+    documents: LegalDocumentStatusItem[];
+    allCurrentAccepted: boolean;
+    reacceptanceRequired: boolean;
+    note: string;
+}
+
+export interface PrivacyExportItem {
+    id: string;
+    organizationId: string;
+    userId: string;
+    status: 'requested' | 'processing' | 'completed' | 'failed' | 'expired';
+    scope: 'personal' | 'personal_and_org';
+    downloadExpiresAt: string | null;
+    downloadedAt: string | null;
+    recordCounts: Record<string, number>;
+    truncatedTables: string[];
+    createdAt: string;
+    completedAt: string | null;
+}
+
+export interface DeletionRequestItem {
+    id: string;
+    organizationId: string;
+    userId: string;
+    scope: 'user_only' | 'user_and_org';
+    status: 'requested' | 'pending_review' | 'processing' | 'completed' | 'rejected';
+    reason: string | null;
+    retentionExceptions: Array<{ category: string; tables: string[]; reason: string }>;
+    requestedAt: string;
+    completedAt: string | null;
+}
+
+export async function getLegalAcceptanceStatusApi(): Promise<LegalAcceptanceStatusResponse> {
+    return authedJson('/privacy/legal/status');
+}
+
+export async function acceptLegalDocumentApi(
+    documentType: 'terms_of_service' | 'privacy_policy',
+    documentVersion: string
+): Promise<{ status: LegalAcceptanceStatusResponse }> {
+    return authedJson('/privacy/legal/accept', {
+        method: 'POST',
+        body: JSON.stringify({ documentType, documentVersion, acceptanceSource: 'settings_ui' }),
+    });
+}
+
+export async function listDataExportsApi(): Promise<{ exports: PrivacyExportItem[]; count: number }> {
+    return authedJson('/privacy/exports');
+}
+
+export async function requestDataExportApi(scope: 'personal' | 'personal_and_org' = 'personal'): Promise<{
+    exportRequest: PrivacyExportItem;
+    downloadToken: string;
+    downloadEndpoint: string;
+}> {
+    return authedJson('/privacy/exports', {
+        method: 'POST',
+        body: JSON.stringify({ scope }),
+    });
+}
+
+export async function downloadDataExportApi(exportId: string, downloadToken: string): Promise<Blob> {
+    const headers = await getHeaders();
+    const res = await fetch(`${API_BASE}/privacy/exports/${encodeURIComponent(exportId)}/download`, {
+        headers: {
+            ...headers,
+            'x-export-token': downloadToken,
+        },
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({ error: `Download failed (${res.status})` }));
+        throw new Error(err?.error || `Download failed (${res.status})`);
+    }
+    return await res.blob();
+}
+
+export async function listDeletionRequestsApi(): Promise<{ requests: DeletionRequestItem[]; count: number }> {
+    return authedJson('/privacy/deletion-requests');
 }
 
 // ─── Payments & Subscription Entitlement API ──────────────────────────────────

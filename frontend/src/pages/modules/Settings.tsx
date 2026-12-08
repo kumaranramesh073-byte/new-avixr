@@ -1,18 +1,27 @@
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Settings as SettingsIcon, Save, Shield, BrainCircuit, Trash2, Lock, CreditCard, Check } from 'lucide-react';
+import { Settings as SettingsIcon, Save, Shield, BrainCircuit, Trash2, Lock, CreditCard, Check, Download, FileText } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { useToastStore } from '../../store/toastStore';
 import {
+    acceptLegalDocumentApi,
     createPaymentOrderApi,
     deleteAllCustomerDataApi,
+    downloadDataExportApi,
     getConsentPreferencesApi,
+    getLegalAcceptanceStatusApi,
     getPaymentPlansApi,
+    listDataExportsApi,
+    listDeletionRequestsApi,
+    requestDataExportApi,
     setConsentPreferenceApi,
     verifyPaymentApi,
     type ConsentCategory,
     type ConsentPreferenceItem,
+    type DeletionRequestItem,
+    type LegalAcceptanceStatusResponse,
     type PaymentPlanItem,
+    type PrivacyExportItem,
 } from '../../api/client';
 import { executeRazorpayCheckoutFlow } from '../../lib/razorpayCheckout';
 
@@ -36,12 +45,19 @@ export default function Settings() {
     } | null>(null);
     const [consents, setConsents] = useState<ConsentPreferenceItem[]>([]);
     const [consentBusy, setConsentBusy] = useState<string | null>(null);
+    const [legalStatus, setLegalStatus] = useState<LegalAcceptanceStatusResponse | null>(null);
+    const [legalBusy, setLegalBusy] = useState<string | null>(null);
+    const [exportsList, setExportsList] = useState<PrivacyExportItem[]>([]);
+    const [exportingData, setExportingData] = useState(false);
+    const [latestExportToken, setLatestExportToken] = useState<{ id: string; token: string } | null>(null);
+    const [deletionRequests, setDeletionRequests] = useState<DeletionRequestItem[]>([]);
     const [deleteConfirmText, setDeleteConfirmText] = useState('');
     const [deletingAll, setDeletingAll] = useState(false);
     const [deletionResult, setDeletionResult] = useState<{
         status: string;
         message: string;
-        details: Record<string, { deleted: boolean; error?: string }>;
+        request?: DeletionRequestItem;
+        details?: Record<string, { deleted: boolean; error?: string }>;
     } | null>(null);
 
     useEffect(() => {
@@ -51,6 +67,15 @@ export default function Settings() {
     useEffect(() => {
         getConsentPreferencesApi()
             .then((res) => setConsents(res.preferences || []))
+            .catch(() => {});
+        getLegalAcceptanceStatusApi()
+            .then((res) => setLegalStatus(res))
+            .catch(() => {});
+        listDataExportsApi()
+            .then((res) => setExportsList(res.exports || []))
+            .catch(() => {});
+        listDeletionRequestsApi()
+            .then((res) => setDeletionRequests(res.requests || []))
             .catch(() => {});
         getPaymentPlansApi()
             .then((res) => setPlans(res.plans || []))
@@ -139,6 +164,49 @@ export default function Settings() {
         }
     };
 
+    const handleAcceptLegal = async (docType: 'terms_of_service' | 'privacy_policy', version: string) => {
+        setLegalBusy(docType);
+        try {
+            const res = await acceptLegalDocumentApi(docType, version);
+            setLegalStatus(res.status);
+            addToast(`Accepted ${docType === 'terms_of_service' ? 'Terms of Service' : 'Privacy Policy'} v${version}`, 'success');
+        } catch (err: any) {
+            addToast(err?.message || 'Failed to record policy acceptance', 'error');
+        } finally {
+            setLegalBusy(null);
+        }
+    };
+
+    const handleRequestExport = async () => {
+        if (exportingData) return;
+        setExportingData(true);
+        try {
+            const res = await requestDataExportApi('personal');
+            setExportsList((prev) => [res.exportRequest, ...prev]);
+            setLatestExportToken({ id: res.exportRequest.id, token: res.downloadToken });
+            addToast('Personal data export ready for secure download (expires in 15 minutes).', 'success');
+        } catch (err: any) {
+            addToast(err?.message || 'Failed to generate personal data export', 'error');
+        } finally {
+            setExportingData(false);
+        }
+    };
+
+    const handleDownloadExport = async (exportId: string, token: string) => {
+        try {
+            const blob = await downloadDataExportApi(exportId, token);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `qsimutron-export-${exportId}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            addToast('Export downloaded.', 'success');
+        } catch (err: any) {
+            addToast(err?.message || 'Export download failed', 'error');
+        }
+    };
+
     const handleDeleteAllData = async () => {
         if (deleteConfirmText.trim() !== 'DELETE ALL MY DATA') {
             addToast('Type "DELETE ALL MY DATA" exactly to confirm.', 'error');
@@ -148,11 +216,13 @@ export default function Settings() {
         try {
             const res = await deleteAllCustomerDataApi(deleteConfirmText.trim());
             setDeletionResult(res);
+            if (res.request) {
+                setDeletionRequests((prev) => [res.request!, ...prev.filter((r) => r.id !== res.request!.id)]);
+            }
             setDeleteConfirmText('');
-            setConsents((prev) => prev.map((c) => ({ ...c, granted: false, grantedAt: null })));
-            addToast(res.message, res.status === 'completed' ? 'success' : 'error');
+            addToast(res.message, 'info');
         } catch (err: any) {
-            addToast(err?.message || 'Data deletion failed', 'error');
+            addToast(err?.message || 'Deletion request failed', 'error');
         } finally {
             setDeletingAll(false);
         }
@@ -506,15 +576,117 @@ export default function Settings() {
                     </Card>
                 </div>
 
-                {/* Irreversible Complete Customer Data Deletion */}
+                {/* Legal Policies & Personal Data Export */}
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                    <Card>
+                        <CardHeader className="border-b bg-white/5 pb-4">
+                            <div className="flex items-center gap-2">
+                                <FileText size={18} className="text-primary" />
+                                <div>
+                                    <CardTitle className="text-base">Terms &amp; Privacy Acceptance</CardTitle>
+                                    <CardDescription className="text-xs">
+                                        Versioned acceptance tracking (separate from AI data-sharing consents)
+                                    </CardDescription>
+                                </div>
+                            </div>
+                        </CardHeader>
+                        <CardContent className="space-y-3 pt-5">
+                            {!legalStatus ? (
+                                <p className="text-xs text-muted-foreground">Loading legal document versions...</p>
+                            ) : (
+                                legalStatus.documents.map((doc) => (
+                                    <div key={doc.documentType} className="flex items-start justify-between gap-3 rounded-lg border p-3">
+                                        <div>
+                                            <p className="text-xs font-semibold">
+                                                {doc.documentType === 'terms_of_service' ? 'Terms of Service' : 'Privacy Policy'} · v{doc.currentVersion}
+                                            </p>
+                                            <p className="text-[11px] text-muted-foreground">{doc.title}</p>
+                                            <p className="mt-1 text-[10px] text-slate-500">
+                                                {doc.accepted && doc.acceptedAt
+                                                    ? `Accepted v${doc.acceptedVersion} on ${new Date(doc.acceptedAt).toLocaleString()}`
+                                                    : doc.acceptedVersion
+                                                      ? `Re-acceptance required (previously accepted v${doc.acceptedVersion})`
+                                                      : 'Acceptance pending'}
+                                            </p>
+                                        </div>
+                                        <button
+                                            type="button"
+                                            disabled={doc.accepted || legalBusy === doc.documentType}
+                                            onClick={() => handleAcceptLegal(doc.documentType, doc.currentVersion)}
+                                            className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-medium ${
+                                                doc.accepted
+                                                    ? 'bg-emerald-100 text-emerald-800'
+                                                    : 'bg-primary text-white hover:bg-primary/90 disabled:opacity-50'
+                                            }`}
+                                        >
+                                            {doc.accepted ? 'Accepted' : legalBusy === doc.documentType ? '...' : `Accept v${doc.currentVersion}`}
+                                        </button>
+                                    </div>
+                                ))
+                            )}
+                        </CardContent>
+                    </Card>
+
+                    <Card>
+                        <CardHeader className="border-b bg-white/5 pb-4">
+                            <div className="flex items-center justify-between gap-2">
+                                <div className="flex items-center gap-2">
+                                    <Download size={18} className="text-primary" />
+                                    <div>
+                                        <CardTitle className="text-base">Personal Data Export</CardTitle>
+                                        <CardDescription className="text-xs">
+                                            Bounded, secret-redacted export with expiring download token
+                                        </CardDescription>
+                                    </div>
+                                </div>
+                                <button
+                                    type="button"
+                                    disabled={exportingData}
+                                    onClick={handleRequestExport}
+                                    className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary/90 disabled:opacity-50"
+                                >
+                                    {exportingData ? 'Generating...' : 'Request Export'}
+                                </button>
+                            </div>
+                        </CardHeader>
+                        <CardContent className="space-y-3 pt-5">
+                            {latestExportToken && (
+                                <div className="flex items-center justify-between rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs">
+                                    <span className="font-medium text-emerald-900">Export bundle ready (expires in 15m)</span>
+                                    <button
+                                        type="button"
+                                        onClick={() => handleDownloadExport(latestExportToken.id, latestExportToken.token)}
+                                        className="rounded-md bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white hover:bg-emerald-800"
+                                    >
+                                        Download JSON
+                                    </button>
+                                </div>
+                            )}
+                            {exportsList.length === 0 ? (
+                                <p className="text-xs text-muted-foreground">No export requests recorded yet.</p>
+                            ) : (
+                                exportsList.slice(0, 3).map((exp) => (
+                                    <div key={exp.id} className="rounded-lg border p-2.5 text-xs">
+                                        <div className="flex items-center justify-between font-medium">
+                                            <span>Status: {exp.status}</span>
+                                            <span className="text-[11px] text-muted-foreground">{new Date(exp.createdAt).toLocaleString()}</span>
+                                        </div>
+                                    </div>
+                                ))
+                            )}
+                        </CardContent>
+                    </Card>
+                </div>
+
+                {/* Auditable Account & Data Deletion Request */}
                 <Card className="border-red-200">
                     <CardHeader className="border-b bg-red-50/50 pb-4">
                         <div className="flex items-center gap-2">
                             <Trash2 size={18} className="text-red-600" />
                             <div>
-                                <CardTitle className="text-base text-red-700">Complete Customer Data Deletion</CardTitle>
+                                <CardTitle className="text-base text-red-700">Account &amp; Data Deletion Request</CardTitle>
                                 <CardDescription className="text-xs">
-                                    Permanently delete your Business DNA, uploaded files &amp; private storage objects, OAuth tokens, enterprise connector configs, competitor profiles, simulations, and consent records.
+                                    Submits an auditable deletion request for review. Billing, quota-integrity, and immutable audit logs remain subject to retention exceptions.
                                 </CardDescription>
                             </div>
                         </div>
@@ -534,17 +706,15 @@ export default function Settings() {
                                 onClick={handleDeleteAllData}
                                 className="rounded-md bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                             >
-                                {deletingAll ? 'Deleting...' : 'Delete All My Data'}
+                                {deletingAll ? 'Submitting...' : 'Submit Deletion Request'}
                             </button>
                         </div>
-                        {deletionResult && (
+                        {(deletionResult || deletionRequests.length > 0) && (
                             <div className="rounded-md border bg-slate-50 p-3 text-xs">
                                 <div className="font-semibold">
-                                    Status: {deletionResult.status} — {deletionResult.message}
+                                    Status: {deletionResult?.status || deletionRequests[0]?.status}
+                                    {deletionResult?.message ? ` — ${deletionResult.message}` : ''}
                                 </div>
-                                <pre className="mt-2 max-h-40 overflow-auto text-[11px]">
-                                    {JSON.stringify(deletionResult.details, null, 2)}
-                                </pre>
                             </div>
                         )}
                     </CardContent>
