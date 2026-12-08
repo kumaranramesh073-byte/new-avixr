@@ -30,6 +30,7 @@ import { privacyRouter } from './routes/privacy.js';
 import { marketIntelligenceRouter } from './routes/marketIntelligence.js';
 import billingRouter from './routes/billing.js';
 import notificationsRouter from './routes/notifications.js';
+import adminRouter from './routes/admin.js';
 import { startCompetitorMonitor, stopCompetitorMonitor } from './services/competitorMonitor.js';
 import path from 'path';
 import fs from 'fs';
@@ -105,6 +106,7 @@ app.use('/api/account', requireAuth, privacyRouter);
 app.use('/api/market-intelligence', requireAuth, marketIntelligenceRouter);
 app.use('/api/billing', requireAuth, billingRouter);
 app.use('/api/notifications', requireAuth, notificationsRouter);
+app.use('/api/admin', requireAuth, requireAdmin, adminRouter);
 
 // ─── SPA Fallback ────────────────────────────────────────────────────────────
 

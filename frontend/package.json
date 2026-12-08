@@ -11,6 +11,7 @@
     "test": "tsc src/lib/razorpayCheckout.ts src/lib/authHeaders.ts --outDir .tmp-test-dist --module esnext --target es2022 --moduleResolution bundler --types vite/client --skipLibCheck && node --test tests/razorpayCheckout.test.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/node": "^25.9.1",
     "@vitejs/plugin-react": "^5.1.4",
     "typescript": "~5.9.3",
