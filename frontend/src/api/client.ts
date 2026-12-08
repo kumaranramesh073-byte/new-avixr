@@ -751,8 +751,6 @@ export async function deleteAllCustomerDataApi(confirmation: string): Promise<{
     request?: DeletionRequestItem;
     details?: Record<string, { deleted: boolean; error?: string }>;
     message: string;
-}>;
-    message: string;
 }> {
     return authedJson('/account/data', {
         method: 'DELETE',
