@@ -1033,3 +1033,82 @@ export async function listCompetitorForecastsApi(competitor?: string): Promise<{
     const q = competitor ? `?competitor=${encodeURIComponent(competitor)}` : '';
     return authedJson(`/market-intelligence/forecasts${q}`);
 }
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Stage 7: AVIXR Intelligence (Memory, Voice STT/TTS, NL Actions)
+// ═══════════════════════════════════════════════════════════════════════════
+
+export interface AvixrMemoryItem {
+    id: string;
+    category: 'user' | 'organization' | 'decision' | 'session';
+    content: string;
+    sourceType: string;
+    confidence: number;
+    verificationStatus: 'user_confirmed' | 'org_approved' | 'ai_inferred' | 'unverified';
+    updatedAt: string;
+}
+
+export async function listMemoriesApi(category?: string): Promise<{ memories: AvixrMemoryItem[] }> {
+    const q = category ? `?category=${encodeURIComponent(category)}` : '';
+    return authedJson(`/memory${q}`);
+}
+
+export async function createMemoryApi(payload: { category: string; content: string }): Promise<{ memory: AvixrMemoryItem }> {
+    return authedJson('/memory', { method: 'POST', body: JSON.stringify(payload) });
+}
+
+export async function confirmMemoryApi(id: string): Promise<{ memory: AvixrMemoryItem }> {
+    return authedJson(`/memory/${encodeURIComponent(id)}/confirm`, { method: 'POST' });
+}
+
+export async function deleteMemoryApi(id: string): Promise<void> {
+    await authedJson(`/memory/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export async function interpretActionApi(text: string): Promise<{
+    actionId: string;
+    description: string;
+    riskLevel: 'read_only' | 'low_risk' | 'high_impact';
+    requiresConfirmation: boolean;
+    parameters: Record<string, unknown>;
+    confirmationId?: string;
+    executionResult?: Record<string, unknown>;
+    memoryContextCount: number;
+}> {
+    return authedJson('/intelligence/interpret', { method: 'POST', body: JSON.stringify({ text }) });
+}
+
+export async function confirmActionApi(
+    confirmationId: string,
+    expectedActionId: string,
+    expectedParameters: Record<string, unknown>
+): Promise<{ confirmationId: string; actionId: string; result: Record<string, unknown> }> {
+    return authedJson('/intelligence/confirm', {
+        method: 'POST',
+        body: JSON.stringify({ confirmationId, expectedActionId, expectedParameters }),
+    });
+}
+
+export async function cancelActionApi(confirmationId: string): Promise<{ status: string }> {
+    return authedJson('/intelligence/cancel', { method: 'POST', body: JSON.stringify({ confirmationId }) });
+}
+
+export async function synthesizeSpeechApi(text: string): Promise<{ audioBase64: string; mimeType: string }> {
+    return authedJson('/voice/tts', { method: 'POST', body: JSON.stringify({ text }) });
+}
+
+export async function transcribeAudioApi(blob: Blob): Promise<{ transcript: string; confidence: number }> {
+    const form = new FormData();
+    form.append('audio', blob, 'recording.webm');
+    const headers = await getAuthHeaders();
+    const res = await fetch(`${API_BASE}/voice/stt`, {
+        method: 'POST',
+        headers,
+        body: form,
+    });
+    if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.error || `STT failed (${res.status})`);
+    }
+    return res.json();
+}
