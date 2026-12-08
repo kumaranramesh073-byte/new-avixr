@@ -406,3 +406,53 @@ test('Adversarial: free-text numericValue contradiction is flagged even without 
     assert.equal(report.summary.verifiedCount, 1);
     assert.equal(report.summary.contradictoryCount, 1);
 });
+
+test('Adversarial: free-text numericValue handles decimals, negative numbers, percentages, and inaccessible sources', () => {
+    const report = verifyClaims({
+        sources: [
+            {
+                url: 'https://sec.gov/Archives/edgar/data/q4',
+                title: 'Q4 2025 Filing',
+                content: 'In 2025, net margin was -12.5% and operating cash flow reached 1,250.75 million.',
+                accessible: true,
+            },
+            {
+                url: 'https://sec.gov/Archives/edgar/data/locked',
+                title: 'Locked Filing',
+                content: 'Confidential 999',
+                accessible: false,
+            },
+        ],
+        claims: [
+            {
+                id: 'adv-neg-decimal',
+                agent: 'FinanceAgent',
+                claim: 'Net margin was -12.5% in 2025.',
+                claimType: 'numerical',
+                numericValue: -12.5,
+                unit: 'percent',
+                sourceUrls: ['https://sec.gov/Archives/edgar/data/q4'],
+            },
+            {
+                id: 'adv-comma-decimal',
+                agent: 'FinanceAgent',
+                claim: 'Operating cash flow was 1250.75 million.',
+                claimType: 'numerical',
+                numericValue: 1250.75,
+                unit: 'USD_M',
+                sourceUrls: ['https://sec.gov/Archives/edgar/data/q4'],
+            },
+            {
+                id: 'adv-inaccessible',
+                agent: 'FinanceAgent',
+                claim: 'Confidential metric was 999.',
+                claimType: 'numerical',
+                numericValue: 999,
+                unit: 'USD',
+                sourceUrls: ['https://sec.gov/Archives/edgar/data/locked'],
+            },
+        ],
+    });
+    assert.equal(report.summary.verifiedCount, 2);
+    assert.equal(report.summary.unverifiableCount, 1);
+});
