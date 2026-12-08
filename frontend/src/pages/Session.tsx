@@ -13,6 +13,7 @@ import StepCard from '../components/session/StepCard';
 import RippleGraph from '../components/session/RippleGraph';
 import AIStrategicRecommendations from '../components/session/AIStrategicRecommendations';
 import { useWebSocket } from '../hooks/useWebSocket';
+import AvixrIntelligencePanel from '../components/AvixrIntelligencePanel';
 import { useSessionStore } from '../store/sessionStore';
 
 export default function Session() {
@@ -287,6 +288,7 @@ export default function Session() {
                             </button>
                         </motion.div>
                     )}
+                    <AvixrIntelligencePanel />
                 </div>
             </div>
         </div>
