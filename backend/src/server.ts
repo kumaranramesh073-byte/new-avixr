@@ -24,7 +24,12 @@ import { paymentsRouter, razorpayWebhookHandler } from './routes/payments.js';
 import { privacyConsentRouter } from './routes/privacyConsent.js';
 import { enterpriseConnectorsRouter } from './routes/enterpriseConnectors.js';
 import { documentsRouter } from './routes/documents.js';
+import { uploadsRouter } from './routes/uploads.js';
+import { googleIntegrationsRouter, googleOAuthCallbackHandler } from './routes/googleIntegrations.js';
+import { privacyRouter } from './routes/privacy.js';
 import { marketIntelligenceRouter } from './routes/marketIntelligence.js';
+import billingRouter from './routes/billing.js';
+import notificationsRouter from './routes/notifications.js';
 import { startCompetitorMonitor, stopCompetitorMonitor } from './services/competitorMonitor.js';
 import path from 'path';
 import fs from 'fs';
@@ -92,7 +97,14 @@ app.use('/api/payments', requireAuth, paymentsRouter);
 app.use('/api/privacy', requireAuth, privacyConsentRouter);
 app.use('/api/enterprise-connectors', requireAuth, enterpriseConnectorsRouter);
 app.use('/api/documents', requireAuth, documentsRouter);
+app.get('/api/integrations/google/callback', googleOAuthCallbackHandler);
+app.use('/api/integrations/google', requireAuth, googleIntegrationsRouter);
+app.use('/api/uploads', requireAuth, uploadsRouter);
+app.use('/api/privacy/gdpr', requireAuth, privacyRouter);
+app.use('/api/account', requireAuth, privacyRouter);
 app.use('/api/market-intelligence', requireAuth, marketIntelligenceRouter);
+app.use('/api/billing', requireAuth, billingRouter);
+app.use('/api/notifications', requireAuth, notificationsRouter);
 
 // ─── SPA Fallback ────────────────────────────────────────────────────────────
 
