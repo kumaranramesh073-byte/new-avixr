@@ -94,7 +94,6 @@ async function defaultDeltaLakeFactory(options: {
     accountUrl: string;
     credentials: Record<string, unknown>;
 }): Promise<DeltaLakeClientLike> {
-    // @ts-expect-error optional runtime peer dependency
     const { DataLakeServiceClient, StorageSharedKeyCredential } = await import('@azure/storage-file-datalake');
     const { ClientSecretCredential } = await import('@azure/identity');
     let serviceClient: { getFileSystemClient(name: string): any };

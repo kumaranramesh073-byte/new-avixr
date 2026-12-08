@@ -49,7 +49,6 @@ async function defaultBigQueryFactory(options: {
     keyFilename?: string;
     location?: string;
 }): Promise<BigQueryClientLike> {
-    // @ts-expect-error optional runtime peer dependency
     const { BigQuery } = await import('@google-cloud/bigquery');
     return new BigQuery({
         projectId: options.projectId,
