@@ -7,6 +7,8 @@
 
 import { Router, type Request, type Response } from 'express';
 import {
+    BigQueryEnterpriseDriver,
+    DeltaLakeEnterpriseDriver,
     EnterpriseAuditLogger,
     EnterpriseConnectorManager,
     SnowflakeEnterpriseDriver,
@@ -74,6 +76,8 @@ export function createDefaultEnterpriseConnectorManager(): EnterpriseConnectorMa
         auditLogger: new EnterpriseAuditLogger(new SupabaseAuditLogSink()),
     });
     manager.registerDriver(new SnowflakeEnterpriseDriver());
+    manager.registerDriver(new BigQueryEnterpriseDriver());
+    manager.registerDriver(new DeltaLakeEnterpriseDriver());
     return manager;
 }
 

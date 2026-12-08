@@ -5,6 +5,7 @@ import { DATA_SOURCES as INITIAL_SOURCES } from '../data/constants';
 import type { DataSource } from '../types';
 import { useToastStore } from '../store/toastStore';
 import { fetchDataSources, createDataSource, deleteDataSource } from '../api/client';
+import EnterpriseConnectorsPanel from '../components/EnterpriseConnectorsPanel';
 
 export default function Data() {
     const [sources, setSources] = useState<DataSource[]>(INITIAL_SOURCES);
@@ -391,6 +392,7 @@ export default function Data() {
                     </div>
                 )}
             </AnimatePresence>
+            <EnterpriseConnectorsPanel />
         </div>
     );
 }
