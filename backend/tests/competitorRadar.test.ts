@@ -518,3 +518,103 @@ test('Competitors /:id/simulate enforces validation, two-tenant 404 ownership be
         await new Promise<void>((r) => srv.close(() => r()));
     }
 });
+
+test('Stage 5 Durable CompetitorMonitor: lifecycle, lease locking, concurrent protection, expiration recovery, retries, and disabled mode', async () => {
+  const {
+    InMemoryCompetitorMonitorLeaseStore,
+    runGlobalMonitoringSweep,
+    startCompetitorMonitor,
+    stopCompetitorMonitor,
+    getMonitorStatus,
+  } = await import('../src/services/competitorMonitor.js');
+
+  const prevEnabled = process.env.COMPETITOR_MONITOR_ENABLED;
+  try {
+    // 1. Disabled-monitor behavior
+    delete process.env.COMPETITOR_MONITOR_ENABLED;
+    const disabledRes = await runGlobalMonitoringSweep();
+    assert.equal(disabledRes.executed, false);
+    assert.equal(disabledRes.skippedReason, 'disabled');
+
+    // 2. Scheduler initialization and shutdown
+    process.env.COMPETITOR_MONITOR_ENABLED = 'true';
+    startCompetitorMonitor();
+    assert.equal(getMonitorStatus().status, 'Scheduled');
+    stopCompetitorMonitor();
+    assert.equal(getMonitorStatus().status, 'Scheduled');
+
+    // 3. Lease held by another instance prevents duplicate sweep
+    const leaseStore = new InMemoryCompetitorMonitorLeaseStore();
+    await leaseStore.acquireLease('competitor_monitor_global_sweep', 'other-worker', 60_000);
+    const heldRes = await runGlobalMonitoringSweep({
+      leaseStore,
+      holderId: 'worker-a',
+      orgIdsOverride: ['org-1'],
+    });
+    assert.equal(heldRes.executed, false);
+    assert.equal(heldRes.skippedReason, 'lease_held');
+
+    // 4. Expired lease recovery
+    const expiredLeaseStore = new InMemoryCompetitorMonitorLeaseStore();
+    await expiredLeaseStore.acquireLease('competitor_monitor_global_sweep', 'crashed-worker', -10);
+    const recoveredRes = await runGlobalMonitoringSweep({
+      leaseStore: expiredLeaseStore,
+      holderId: 'worker-b',
+      orgIdsOverride: ['org-1', 'org-2'],
+      sweepOrgFn: async () => ({
+        competitorsChecked: 2,
+        signalsAdded: 1,
+        sourcesChecked: { website: 'ok' },
+      }),
+    });
+    assert.equal(recoveredRes.executed, true);
+    assert.equal(recoveredRes.organizationsChecked, 2);
+    assert.equal(recoveredRes.competitorsChecked, 4);
+    assert.equal(recoveredRes.signalsAdded, 2);
+
+    // 5. Concurrent in-flight protection
+    let releaseFirst!: () => void;
+    const firstGate = new Promise<void>((r) => { releaseFirst = r; });
+    const p1 = runGlobalMonitoringSweep({
+      leaseStore: expiredLeaseStore,
+      holderId: 'worker-c1',
+      orgIdsOverride: ['org-1'],
+      sweepOrgFn: async () => {
+        await firstGate;
+        return { competitorsChecked: 1, signalsAdded: 0, sourcesChecked: {} };
+      },
+    });
+    const p2 = runGlobalMonitoringSweep({
+      leaseStore: expiredLeaseStore,
+      holderId: 'worker-c2',
+      orgIdsOverride: ['org-1'],
+    });
+    const r2 = await p2;
+    assert.equal(r2.executed, false);
+    assert.equal(r2.skippedReason, 'in_flight');
+    releaseFirst();
+    const r1 = await p1;
+    assert.equal(r1.executed, true);
+
+    // 6. Bounded retry & failure recovery
+    let attemptCount = 0;
+    const retryRes = await runGlobalMonitoringSweep({
+      leaseStore: expiredLeaseStore,
+      holderId: 'worker-retry',
+      maxRetries: 2,
+      retryDelayMs: 5,
+      orgIdsOverride: ['org-1'],
+      sweepOrgFn: async () => {
+        attemptCount += 1;
+        if (attemptCount < 2) throw new Error('transient network error');
+        return { competitorsChecked: 1, signalsAdded: 1, sourcesChecked: { gdelt: 'ok' } };
+      },
+    });
+    assert.equal(retryRes.executed, true);
+    assert.equal(retryRes.attempts, 2);
+  } finally {
+    stopCompetitorMonitor();
+    if (prevEnabled === undefined) delete process.env.COMPETITOR_MONITOR_ENABLED;
+    else process.env.COMPETITOR_MONITOR_ENABLED = prevEnabled;
+  }
+});
