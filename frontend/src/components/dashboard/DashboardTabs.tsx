@@ -7,7 +7,7 @@
 import { useEffect, useState } from 'react';
 import {
     LayoutDashboard, TrendingUp, Swords, Shield, Boxes,
-    LineChart, Compass, ChevronRight, Clock, Download, Loader2,
+    LineChart, Compass, ChevronRight, Clock, Download, Loader2, Sliders,
 } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -20,10 +20,12 @@ import { CompetitorsPanel } from './CompetitorsPanel';
 import { MarketShareChart } from './MarketShareChart';
 import { FinancialProjectionChart } from './FinancialProjectionChart';
 import { OpportunitiesPanel } from './OpportunitiesPanel';
+import { ExplainAndWhatIfPanel, type WhatIfScenarioModifiers } from './ExplainAndWhatIfPanel';
 import type { SimulationResponse } from './types';
 
 const SECTIONS = [
     { id: 'overview',    label: 'Overview',     icon: LayoutDashboard, title: 'Overview',           sub: 'Composite OCT signals at a glance' },
+    { id: 'whatif',      label: 'What If? & Explain', icon: Sliders, title: 'Explainability & What-If Sandbox', sub: 'Driver breakdown and sensitivity stress-testing' },
     { id: 'market',      label: 'Market Intel', icon: TrendingUp,      title: 'Market Intelligence', sub: 'Bloomberg live signals & revenue mix' },
     { id: 'competitors', label: 'Competitors',  icon: Swords,          title: 'Competitive Landscape', sub: 'Rivals, momentum & market share' },
     { id: 'risk',        label: 'Risk',         icon: Shield,          title: 'Risk Center',         sub: 'BlackRock Aladdin RPN & ripple chain' },
@@ -204,9 +206,9 @@ async function exportToPDF(data: SimulationResponse) {
     pdf.text('Powered by Bloomberg · BlackRock · Vanguard · Ecosystem AI Agents', MARGIN, PH - 10);
 
     // ── Capture every section ─────────────────────────────────────────────────
-    const sectionIds = ['overview', 'market', 'competitors', 'risk', 'supply', 'forecast', 'strategy'];
+    const sectionIds = ['overview', 'whatif', 'market', 'competitors', 'risk', 'supply', 'forecast', 'strategy'];
     const labels: Record<string, string> = {
-        overview: 'Overview', market: 'Market Intelligence', competitors: 'Competitive Landscape',
+        overview: 'Overview', whatif: 'Explainability & What-If', market: 'Market Intelligence', competitors: 'Competitive Landscape',
         risk: 'Risk Center', supply: 'Supply Chain', forecast: 'Forecast', strategy: 'Strategy',
     };
 
@@ -279,7 +281,15 @@ async function exportToPDF(data: SimulationResponse) {
     pdf.save(filename);
 }
 
-export function DashboardTabs({ data }: { data: SimulationResponse }) {
+export function DashboardTabs({
+    data,
+    onRunScenario,
+    scenarioRunning,
+}: {
+    data: SimulationResponse;
+    onRunScenario?: (scenarioNote: string, modifiers: WhatIfScenarioModifiers) => void;
+    scenarioRunning?: boolean;
+}) {
     const eco = data.ecosystem_output;
     const [active, setActive] = useState('overview');
     const [exporting, setExporting] = useState(false);
@@ -365,6 +375,16 @@ export function DashboardTabs({ data }: { data: SimulationResponse }) {
                     </div>
                     <MarketShareChart title="Market Share" description={`${data.company_name} vs. rivals`} data={eco.market_share} highlightFirst />
                 </div>
+            </section>
+
+            {/* ── 2. EXPLAINABILITY & WHAT-IF SANDBOX ── */}
+            <section id="whatif" className="flex scroll-mt-16 flex-col gap-4 px-4 lg:px-6">
+                <SectionHeader icon={Sliders} title="Explain This & What-If Sandbox" sub="Inspect KPI formulas and stress-test scenario variables" />
+                <ExplainAndWhatIfPanel
+                    data={data}
+                    onRunBackendScenario={onRunScenario}
+                    isRunning={scenarioRunning}
+                />
             </section>
 
             {/* ── 2. MARKET INTEL ── */}

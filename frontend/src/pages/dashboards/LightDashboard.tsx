@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Check, RefreshCw, Zap } from 'lucide-react';
 import '../../styles/light-dashboard.css';
 
 // --- Types ---
@@ -40,23 +41,23 @@ interface ViewConfig {
 // --- Data ---
 
 const INITIAL_CONNECTORS: Connector[] = [
-  { id: 'gmail', name: 'Gmail', category: 'Productivity', icon: '📬', connected: true, bg: '#e8f5e9' },
-  { id: 'gdrive', name: 'Google Drive', category: 'Productivity', icon: '📁', connected: true, bg: '#e3f2fd' },
-  { id: 'slack', name: 'Slack', category: 'Productivity', icon: '💬', connected: true, bg: '#ede9fe' },
-  { id: 'gcal', name: 'Google Cal', category: 'Productivity', icon: '📅', connected: true, bg: '#fef3c7' },
-  { id: 'notion', name: 'Notion', category: 'Productivity', icon: '📝', connected: true, bg: '#f5f5f4' },
-  { id: 'm365', name: 'Microsoft 365', category: 'Productivity', icon: '🏢', connected: true, bg: '#e0f2fe' },
-  { id: 'jira', name: 'Jira', category: 'Project Management', icon: '🔷', connected: true, bg: '#ede9fe' },
-  { id: 'asana', name: 'Asana', category: 'Project Management', icon: '🅰', connected: true, bg: '#fce4ec' },
-  { id: 'linear', name: 'Linear', category: 'Project Management', icon: '⚡', connected: true, bg: '#fef9c3' },
-  { id: 'monday', name: 'Monday.com', category: 'Project Management', icon: '🗂️', connected: true, bg: '#fff7ed' },
-  { id: 'clickup', name: 'ClickUp', category: 'Project Management', icon: '🔵', connected: true, bg: '#eff6ff' },
-  { id: 'salesforce', name: 'Salesforce', category: 'CRM & Sales', icon: '☁️', connected: true, bg: '#e0f2fe' },
-  { id: 'hubspot', name: 'HubSpot', category: 'CRM & Sales', icon: '🟠', connected: true, bg: '#fff7ed' },
-  { id: 'dynamics', name: 'Dynamics 365', category: 'CRM & Sales', icon: '💼', connected: true, bg: '#ede9fe' },
-  { id: 'intercom', name: 'Intercom', category: 'CRM & Sales', icon: '💬', connected: false, bg: '#e8f5e9' },
-  { id: 'snowflake', name: 'Snowflake', category: 'Data & Analytics', icon: '❄️', connected: true, bg: '#e0f2fe' },
-  { id: 'github', name: 'GitHub', category: 'Developer & DevOps', icon: '🐙', connected: true, bg: '#f4f4f5' },
+  { id: 'gmail', name: 'Gmail', category: 'Productivity', icon: 'GM', connected: true, bg: '#e8f5e9' },
+  { id: 'gdrive', name: 'Google Drive', category: 'Productivity', icon: 'GD', connected: true, bg: '#e3f2fd' },
+  { id: 'slack', name: 'Slack', category: 'Productivity', icon: 'SL', connected: true, bg: '#ede9fe' },
+  { id: 'gcal', name: 'Google Cal', category: 'Productivity', icon: 'GC', connected: true, bg: '#fef3c7' },
+  { id: 'notion', name: 'Notion', category: 'Productivity', icon: 'NT', connected: true, bg: '#f5f5f4' },
+  { id: 'm365', name: 'Microsoft 365', category: 'Productivity', icon: 'M3', connected: true, bg: '#e0f2fe' },
+  { id: 'jira', name: 'Jira', category: 'Project Management', icon: 'JR', connected: true, bg: '#ede9fe' },
+  { id: 'asana', name: 'Asana', category: 'Project Management', icon: 'AS', connected: true, bg: '#fce4ec' },
+  { id: 'linear', name: 'Linear', category: 'Project Management', icon: 'LN', connected: true, bg: '#fef9c3' },
+  { id: 'monday', name: 'Monday.com', category: 'Project Management', icon: 'MN', connected: true, bg: '#fff7ed' },
+  { id: 'clickup', name: 'ClickUp', category: 'Project Management', icon: 'CU', connected: true, bg: '#eff6ff' },
+  { id: 'salesforce', name: 'Salesforce', category: 'CRM & Sales', icon: 'SF', connected: true, bg: '#e0f2fe' },
+  { id: 'hubspot', name: 'HubSpot', category: 'CRM & Sales', icon: 'HS', connected: true, bg: '#fff7ed' },
+  { id: 'dynamics', name: 'Dynamics 365', category: 'CRM & Sales', icon: 'D3', connected: true, bg: '#ede9fe' },
+  { id: 'intercom', name: 'Intercom', category: 'CRM & Sales', icon: 'IC', connected: false, bg: '#e8f5e9' },
+  { id: 'snowflake', name: 'Snowflake', category: 'Data & Analytics', icon: 'SN', connected: true, bg: '#e0f2fe' },
+  { id: 'github', name: 'GitHub', category: 'Developer & DevOps', icon: 'GH', connected: true, bg: '#f4f4f5' },
 ];
 
 const VIEW_CONFIGS: Record<string, ViewConfig> = {
@@ -302,7 +303,7 @@ const LightDashboard: React.FC = () => {
                         <div key={conn.id} className={`conn-card ${conn.connected ? 'connected' : ''}`} onClick={() => toggleConnector(conn.id)}>
                           <div className="conn-icon" style={{background: conn.bg}}>{conn.icon}</div>
                           <div className="conn-info"><div className="conn-name">{conn.name}</div><div className={`conn-status ${conn.connected ? 'live' : ''}`}>{conn.connected ? 'Live' : 'Connect'}</div></div>
-                          <button className={`conn-btn ${conn.connected ? 'conn-on' : ''}`} onClick={(e) => { e.stopPropagation(); toggleConnector(conn.id); }}>{conn.connected ? '✓' : 'Connect'}</button>
+                          <button className={`conn-btn ${conn.connected ? 'conn-on' : ''}`} onClick={(e) => { e.stopPropagation(); toggleConnector(conn.id); }}>{conn.connected ? <Check size={12} /> : 'Connect'}</button>
                         </div>
                       ))}
                     </div>
@@ -314,7 +315,7 @@ const LightDashboard: React.FC = () => {
             <section className="panel">
               <div className="panel-head">
                 <div><div className="panel-title">Status & Insights</div><div className="panel-sub">Real-time intelligence</div></div>
-                <button className="pill pill-amber" onClick={handleRefresh}>{isRefreshing ? '↻ Loading…' : '↻ Refresh'}</button>
+                <button className="pill pill-amber flex items-center gap-1" onClick={handleRefresh}><RefreshCw size={11} className={isRefreshing ? 'animate-spin' : ''} /> {isRefreshing ? 'Loading...' : 'Refresh'}</button>
               </div>
               <div className="panel-body">
                 <div className="mini-grid">
@@ -347,7 +348,7 @@ const LightDashboard: React.FC = () => {
                       <div className="a-info"><div className="a-title">{action.title}</div><div className="a-meta">{action.meta}</div></div>
                       <div className="a-ctrl">
                         <button className={`run-btn ${action.status === 'running' ? 'running' : ''} ${action.status === 'done' ? 'done-btn' : ''}`} onClick={(e) => { e.stopPropagation(); runAction(action.id); }}>
-                          {action.status === 'idle' && 'Run'}{action.status === 'running' && 'Running...'}{action.status === 'done' && '✓ Done'}
+                          {action.status === 'idle' && 'Run'}{action.status === 'running' && 'Running...'}{action.status === 'done' && <span className="inline-flex items-center gap-1"><Check size={11} /> Done</span>}
                         </button>
                         <svg className="expand-ico" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
                       </div>
@@ -358,7 +359,7 @@ const LightDashboard: React.FC = () => {
                           <li key={idx} className={`${idx < action.activeStep ? 'done' : ''} ${idx === action.activeStep ? 'active-step' : ''}`}><span className="step-dot"></span>{step}</li>
                         ))}
                       </ul>
-                      <div className="auto-badge">⚡ Full Autonomy Enabled</div>
+                      <div className="auto-badge inline-flex items-center gap-1.5"><Zap size={12} /> Full Autonomy Enabled</div>
                     </div>
                   </div>
                 ))}

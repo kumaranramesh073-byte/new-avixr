@@ -106,10 +106,16 @@ export default function Footer() {
             </a>
           </div>
 
-          <div className="footer-info-wrap">
-            <a href="#" className="footer-info-link w-inline-block">
-              <div className="label">©2026 Avixr All Rights Reserved</div>
+          <div className="footer-info-wrap" style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <a href="/terms" className="footer-info-link w-inline-block">
+              <div className="label">Terms of Service</div>
             </a>
+            <a href="/privacy" className="footer-info-link w-inline-block">
+              <div className="label">Privacy Policy</div>
+            </a>
+            <span className="footer-info-link w-inline-block">
+              <div className="label">©2026 Avixr All Rights Reserved</div>
+            </span>
           </div>
         </div>
       </div>

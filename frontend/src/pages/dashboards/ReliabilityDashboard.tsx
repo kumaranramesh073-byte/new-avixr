@@ -234,11 +234,11 @@ export default function ReliabilityDashboard() {
                     <div className="dash-panel" style={{ marginTop: 24 }}>
                         <div className="dash-panel-header">AI Alerts Queue</div>
                         <table className="dash-table">
-                            <thead><tr><th style={{ width: 30 }}>☐</th><th>Alert ID</th><th>Score</th><th>Risk Level</th><th>Generated On</th><th>Status</th></tr></thead>
+                            <thead><tr><th style={{ width: 30 }}>Sel</th><th>Alert ID</th><th>Score</th><th>Risk Level</th><th>Generated On</th><th>Status</th></tr></thead>
                             <tbody>
                                 {alerts.map(a => (
                                     <tr key={a.id}>
-                                        <td>☐</td>
+                                        <td><input type="checkbox" aria-label={`Select alert ${a.id}`} /></td>
                                         <td className="link">{a.id}</td>
                                         <td><span className={`risk-dot ${a.risk.toLowerCase()}`}>{a.score}</span></td>
                                         <td>{a.risk}</td>

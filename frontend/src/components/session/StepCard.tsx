@@ -5,7 +5,7 @@
 
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CheckCircle2, ChevronDown, Copy, ThumbsUp, ThumbsDown, Loader2 } from 'lucide-react';
+import { CheckCircle2, ChevronDown, Copy, Info, ThumbsUp, ThumbsDown, Loader2 } from 'lucide-react';
 import ChartResult from './ChartResult';
 import MapResult from './MapResult';
 import TableResult from './TableResult';
@@ -20,6 +20,7 @@ interface StepCardProps {
 
 export default function StepCard({ step, isCurrent, isQueued }: StepCardProps) {
     const [expanded, setExpanded] = useState(true);
+    const [showExplain, setShowExplain] = useState(false);
     const status = step.status;
 
     if (isQueued) {
@@ -66,6 +67,15 @@ export default function StepCard({ step, isCurrent, isQueued }: StepCardProps) {
                                 <CheckCircle2 size={14} /> Finished generating
                                 <ChevronDown size={14} style={{ transform: expanded ? 'rotate(180deg)' : 'none', transition: 'transform 0.2s' }} />
                             </button>
+                            <button
+                                type="button"
+                                onClick={() => setShowExplain((v) => !v)}
+                                className="btn-ghost"
+                                title="Explain This Step"
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, fontWeight: 600 }}
+                            >
+                                <Info size={13} /> Explain This
+                            </button>
                             <button className="btn-ghost"><Copy size={14} /></button>
                             <button className="btn-ghost"><ThumbsUp size={14} /></button>
                             <button className="btn-ghost"><ThumbsDown size={14} /></button>
@@ -84,6 +94,12 @@ export default function StepCard({ step, isCurrent, isQueued }: StepCardProps) {
                         style={{ marginLeft: 24, overflow: 'hidden' }}
                     >
                         {/* Step Summary */}
+                        {showExplain && (
+                            <div style={{ marginBottom: 12, padding: '10px 12px', borderRadius: 8, background: 'var(--qs-blue-50, #eff6ff)', border: '1px solid var(--qs-blue-border, #bfdbfe)', fontSize: 12, color: 'var(--qs-gray-700)' }}>
+                                <strong>Step Explanation:</strong> Rendered as <code>{step.type}</code> from{' '}
+                                <code>{step.dataSource || 'Q-Simutron orchestrator'}</code>. Output reflects structured agent execution on session context.
+                            </div>
+                        )}
                         {step.content && 'summary' in step.content && step.content.summary && (
                             <p style={{ fontSize: 13, color: 'var(--qs-gray-700)', marginBottom: 14, lineHeight: 1.6 }}>
                                 {step.content.summary}

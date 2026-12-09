@@ -81,6 +81,7 @@ export default function Auth() {
 
     // signup step 2
     const [company, setCompany] = useState('');
+    const [acceptedLegal, setAcceptedLegal] = useState(false);
 
     useEffect(() => {
         if (searchParams.get('mode') === 'signup') setMode('signup');
@@ -124,6 +125,10 @@ export default function Auth() {
 
     const handleStep2 = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!acceptedLegal) {
+            addToast('Please accept the Terms of Service and Privacy Policy to continue.', 'warning');
+            return;
+        }
         setLoading(true);
         try {
             await signup(signupEmail, signupPassword, name, company || undefined);
@@ -206,6 +211,25 @@ export default function Auth() {
                         {mode === 'signup' && step === 2 && (
                             <form onSubmit={handleStep2} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                                 <Field label="Company Name" value={company} onChange={setCompany} placeholder="Acme Inc." required={false} hint="Optional — used to personalise your AI analysis" />
+                                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, fontSize: 12, color: '#4b5563', margin: '2px 0 0', lineHeight: 1.5, cursor: 'pointer' }}>
+                                    <input
+                                        type="checkbox"
+                                        checked={acceptedLegal}
+                                        onChange={(e) => setAcceptedLegal(e.target.checked)}
+                                        style={{ marginTop: 3 }}
+                                    />
+                                    <span>
+                                        I accept the{' '}
+                                        <a href="/terms" target="_blank" rel="noopener noreferrer" style={{ color: '#6366f1', fontWeight: 600 }}>
+                                            Terms of Service
+                                        </a>{' '}
+                                        and{' '}
+                                        <a href="/privacy" target="_blank" rel="noopener noreferrer" style={{ color: '#6366f1', fontWeight: 600 }}>
+                                            Privacy Policy
+                                        </a>
+                                        . You can customize AI data-sharing consents anytime in Settings.
+                                    </span>
+                                </label>
                                 <div style={{ display: 'flex', gap: 10, marginTop: 6 }}>
                                     <button type="button" onClick={() => setStep(1)} style={{
                                         flexShrink: 0, padding: '12px 14px', borderRadius: 10,

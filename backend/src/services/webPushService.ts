@@ -11,6 +11,7 @@ import { supabaseAdmin } from '../middleware/auth.js';
 
 export type AlertSeverity = 'critical_sos' | 'high' | 'medium' | 'low';
 export type NotificationChannel = 'web_push' | 'email' | 'sms' | 'whatsapp';
+export type AlertDeliveryStatus = 'pending' | 'delivered' | 'retrying' | 'failed' | 'not_configured';
 
 export interface NotificationChannelDispatchResult {
     channel: NotificationChannel;
@@ -66,7 +67,34 @@ export interface AlertDispatchRecord {
     escalated: boolean;
     escalatedAt?: string;
     backupContactUserId?: string;
+    deliveryStatus?: AlertDeliveryStatus;
+    deliveryAttempts?: number;
+    nextRetryAt?: string;
+    lastDeliveryError?: string;
     createdAt: string;
+}
+
+export function mapAlertRow(d: any): AlertDispatchRecord {
+    return {
+        id: d.id,
+        organizationId: d.organization_id ?? d.organizationId,
+        dedupKey: d.dedup_key ?? d.dedupKey,
+        severity: d.severity,
+        targetRole: d.target_role ?? d.targetRole ?? 'admin',
+        title: d.title,
+        message: d.message,
+        acknowledged: Boolean(d.acknowledged),
+        acknowledgedBy: d.acknowledged_by ?? d.acknowledgedBy ?? undefined,
+        acknowledgedAt: d.acknowledged_at ?? d.acknowledgedAt ?? undefined,
+        escalated: Boolean(d.escalated),
+        escalatedAt: d.escalated_at ?? d.escalatedAt ?? undefined,
+        backupContactUserId: d.backup_contact_user_id ?? d.backupContactUserId ?? undefined,
+        deliveryStatus: d.delivery_status ?? d.deliveryStatus ?? 'pending',
+        deliveryAttempts: typeof d.delivery_attempts === 'number' ? d.delivery_attempts : (d.deliveryAttempts ?? 0),
+        nextRetryAt: d.next_retry_at ?? d.nextRetryAt ?? undefined,
+        lastDeliveryError: d.last_delivery_error ?? d.lastDeliveryError ?? undefined,
+        createdAt: d.created_at ?? d.createdAt,
+    };
 }
 
 export class WebPushServiceError extends Error {
@@ -247,7 +275,7 @@ export class SupabaseNotificationStore implements NotificationStore {
             .eq('organization_id', organizationId)
             .eq('dedup_key', dedupKey)
             .maybeSingle();
-        return data ? (data as AlertDispatchRecord) : null;
+        return data ? mapAlertRow(data) : null;
     }
 
     async createAlert(alert: AlertDispatchRecord): Promise<AlertDispatchRecord> {
@@ -280,7 +308,7 @@ export class SupabaseNotificationStore implements NotificationStore {
             .select('*')
             .single();
         if (error || !data) throw new WebPushServiceError(404, 'ALERT_NOT_FOUND', 'Alert not found.');
-        return data as AlertDispatchRecord;
+        return mapAlertRow(data);
     }
 
     async listUnacknowledgedCriticalBefore(cutoffIso: string, organizationId?: string): Promise<AlertDispatchRecord[]> {
@@ -294,7 +322,7 @@ export class SupabaseNotificationStore implements NotificationStore {
             .lte('created_at', cutoffIso);
         if (organizationId) q = q.eq('organization_id', organizationId);
         const { data } = await q;
-        return (data ?? []) as AlertDispatchRecord[];
+        return (data ?? []).map(mapAlertRow);
     }
 
     async markEscalated(alertId: string, escalatedAt: string): Promise<void> {
@@ -313,7 +341,7 @@ export class SupabaseNotificationStore implements NotificationStore {
             .eq('organization_id', organizationId)
             .order('created_at', { ascending: false })
             .limit(limit);
-        return (data ?? []) as AlertDispatchRecord[];
+        return (data ?? []).map(mapAlertRow);
     }
 }
 
@@ -413,5 +441,73 @@ export class WebPushService {
             escalatedIds.push(alert.id);
         }
         return { escalatedCount: escalatedIds.length, escalatedIds };
+    }
+
+    async deliverWithRetry(
+        alert: AlertDispatchRecord,
+        adapter: NotificationChannelAdapter,
+        target: string,
+        options: { maxAttempts?: number; baseDelayMs?: number } = {}
+    ): Promise<{
+        deliveryStatus: AlertDeliveryStatus;
+        attempts: number;
+        lastError?: string;
+        backoffScheduleMs: number[];
+    }> {
+        const maxAttempts = Math.max(1, Math.min(options.maxAttempts ?? 3, 5));
+        const baseDelayMs = Math.max(0, options.baseDelayMs ?? 100);
+        const backoffScheduleMs: number[] = [];
+
+        if (!adapter.isConfigured()) {
+            const res = await adapter.send(alert, target);
+            alert.deliveryStatus = 'not_configured';
+            alert.deliveryAttempts = 0;
+            alert.lastDeliveryError = res.reason;
+            return {
+                deliveryStatus: 'not_configured',
+                attempts: 0,
+                lastError: res.reason,
+                backoffScheduleMs,
+            };
+        }
+
+        let lastError: string | undefined;
+        for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+            alert.deliveryAttempts = attempt;
+            try {
+                const res = await adapter.send(alert, target);
+                if (res.delivered) {
+                    alert.deliveryStatus = 'delivered';
+                    alert.lastDeliveryError = undefined;
+                    return {
+                        deliveryStatus: 'delivered',
+                        attempts: attempt,
+                        backoffScheduleMs,
+                    };
+                }
+                lastError = res.reason || `Delivery returned status=${res.status}`;
+            } catch (err: any) {
+                lastError = err?.message || 'Adapter delivery failed';
+            }
+
+            if (attempt < maxAttempts) {
+                const delayMs = baseDelayMs * Math.pow(2, attempt - 1);
+                backoffScheduleMs.push(delayMs);
+                alert.deliveryStatus = 'retrying';
+                alert.nextRetryAt = new Date(Date.now() + delayMs).toISOString();
+                if (delayMs > 0) {
+                    await new Promise((r) => setTimeout(r, delayMs));
+                }
+            }
+        }
+
+        alert.deliveryStatus = 'failed';
+        alert.lastDeliveryError = lastError;
+        return {
+            deliveryStatus: 'failed',
+            attempts: maxAttempts,
+            lastError,
+            backoffScheduleMs,
+        };
     }
 }

@@ -459,3 +459,71 @@ sessionsRouter.delete('/:id', async (req: Request, res: Response) => {
         res.status(500).json({ error: err.message });
     }
 });
+
+
+// ─── POST /api/sessions/explain ──────────────────────────────────────────────
+
+export interface ExplainRequestPayload {
+    topic?: 'market' | 'risk' | 'strategy' | 'financial' | 'all';
+    simulation?: {
+        market_score?: number;
+        competitor_threat?: number;
+        volatility_index?: number;
+        blackrock_output?: { rpn?: number; risk_category?: string; capital_recommendation?: string };
+        vanguard_output?: { stability_score?: number; long_term_outlook?: string };
+        ecosystem_output?: { financial_projection?: Array<{ revenue?: number; cost?: number; profit?: number }> };
+    };
+}
+
+export function buildPlainEnglishExplanation(payload: ExplainRequestPayload) {
+    const sim = payload?.simulation;
+    if (!sim || typeof sim !== 'object') {
+        return {
+            insufficientData: true,
+            title: 'Insufficient Simulation Context',
+            summary: 'No simulation metrics were supplied to explain. Run an OCT simulation first.',
+            factors: [],
+            caveat: 'Explanations are grounded strictly in supplied simulation outputs and never fabricated.',
+        };
+    }
+
+    const topic = payload.topic || 'all';
+    const market = Number(sim.market_score);
+    const threat = Number(sim.competitor_threat);
+    const volatility = Number(sim.volatility_index);
+    const rpn = Number(sim.blackrock_output?.rpn);
+    const stability = Number(sim.vanguard_output?.stability_score);
+
+    const factors: string[] = [];
+    if (Number.isFinite(market)) factors.push(`Composite Market Score: ${market}/100`);
+    if (Number.isFinite(threat)) factors.push(`Competitor Threat Index: ${threat}/100`);
+    if (Number.isFinite(volatility)) factors.push(`Volatility Index: ${volatility}/100`);
+    if (Number.isFinite(rpn)) {
+        factors.push(`BlackRock FMEA RPN: ${rpn}/100 (${sim.blackrock_output?.risk_category || 'Unclassified'})`);
+    }
+    if (Number.isFinite(stability)) factors.push(`Vanguard Stability Score: ${stability}/100`);
+
+    if (factors.length === 0) {
+        return {
+            insufficientData: true,
+            title: 'Insufficient Simulation Metrics',
+            summary: 'Supplied simulation object did not contain finite numeric scores.',
+            factors: [],
+            caveat: 'Explanations require finite simulation outputs.',
+        };
+    }
+
+    return {
+        insufficientData: false,
+        topic,
+        title: `Plain-English Explanation (${topic})`,
+        summary: `This ${topic} summary translates ${factors.length} computed simulation metric(s) into operational drivers without fabricating external facts.`,
+        factors,
+        caveat: 'Deterministic and FMEA scores reflect configured Business DNA and scenario assumptions; verify against audited ledger exports before capital commitments.',
+    };
+}
+
+sessionsRouter.post('/explain', async (req: Request, res: Response) => {
+    const explanation = buildPlainEnglishExplanation((req.body || {}) as ExplainRequestPayload);
+    return res.json(explanation);
+});

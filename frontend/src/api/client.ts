@@ -1288,3 +1288,47 @@ export async function transcribeAudioApi(blob: Blob): Promise<{ transcript: stri
     }
     return res.json();
 }
+
+
+// ─── Notifications & Early-Warning Alerts API ────────────────────────────────
+
+export interface NotificationAlertItem {
+    id: string;
+    organizationId?: string;
+    severity: 'critical_sos' | 'critical' | 'high' | 'medium' | 'low';
+    targetRole?: string;
+    title: string;
+    message: string;
+    acknowledged?: boolean;
+    acknowledgedAt?: string | null;
+    createdAt: string;
+    metadata?: Record<string, unknown>;
+}
+
+export interface NotificationChannelStatusItem {
+    channel: 'web_push' | 'email' | 'sms' | 'whatsapp';
+    configured: boolean;
+    reason?: string;
+}
+
+export async function listNotificationsApi(limit = 20): Promise<{
+    alerts: NotificationAlertItem[];
+    count: number;
+}> {
+    return authedJson(`/notifications/alerts?limit=${limit}`);
+}
+
+export async function getNotificationChannelsApi(): Promise<{
+    channels: NotificationChannelStatusItem[];
+}> {
+    return authedJson('/notifications/channels');
+}
+
+export async function acknowledgeNotificationApi(alertId: string): Promise<{
+    acknowledged: boolean;
+    alert?: NotificationAlertItem;
+}> {
+    return authedJson(`/notifications/alerts/${encodeURIComponent(alertId)}/acknowledge`, {
+        method: 'POST',
+    });
+}

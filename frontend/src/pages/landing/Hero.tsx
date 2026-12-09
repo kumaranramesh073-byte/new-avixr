@@ -120,7 +120,7 @@ export default function Hero() {
               onClick={handleStartSimulation}
               className="premium-cta-btn w-inline-block"
             >
-              <span>⚡ Start Free Simulation</span>
+              <span>Start Free Simulation</span>
             </a>
           </div>
         </div>

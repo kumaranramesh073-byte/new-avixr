@@ -28,7 +28,8 @@ export type ConnectorErrorCode =
     | 'NOT_CONFIGURED'
     | 'NOT_IMPLEMENTED'
     | 'CONNECTION_FAILED'
-    | 'QUERY_FAILED';
+    | 'QUERY_FAILED'
+    | 'CIRCUIT_OPEN';
 
 export interface TenantContext {
     organizationId: string;

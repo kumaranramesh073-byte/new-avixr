@@ -13,6 +13,7 @@ import TopBar from './components/layout/TopBar';
 // Public pages (no auth required)
 import Landing from './pages/Landing';
 import Auth from './pages/Auth';
+import LegalDocument from './pages/LegalDocument';
 import TestIframe from './pages/TestIframe';
 import HomeCommandCenter from './components/dashboard/HomeCommandCenter';
 import CommandCenterPreview from './components/dashboard/CommandCenterPreview';
@@ -50,16 +51,6 @@ import DigitalTwin from './pages/modules/DigitalTwin';
 import AIAdvisor from './pages/modules/AIAdvisor';
 import ExecutiveReports from './pages/modules/ExecutiveReports';
 import Settings from './pages/modules/Settings';
-
-// Placeholder for new OCT modules
-function Placeholder({ title }: { title: string }) {
-    return (
-        <div className="flex h-full flex-col items-center justify-center gap-3 bg-background text-muted-foreground">
-            <div className="text-2xl font-bold tracking-tight text-muted-foreground/40">{title}</div>
-            <div className="text-sm">Coming soon</div>
-        </div>
-    );
-}
 
 export default function App() {
     const { user, isLoading, initialize, onboardingComplete } = useAuthStore();
@@ -101,6 +92,8 @@ export default function App() {
                             <Auth />
                         </div>
                     } />
+                    <Route path="/terms" element={<div className="h-screen w-screen overflow-auto bg-background"><LegalDocument type="terms" /></div>} />
+                    <Route path="/privacy" element={<div className="h-screen w-screen overflow-auto bg-background"><LegalDocument type="privacy" /></div>} />
                     <Route path="/test" element={<TestIframe />} />
                     {/* Visual previews (no-auth) */}
                     <Route path="/preview-home" element={<CommandCenterPreview />} />
@@ -162,9 +155,11 @@ export default function App() {
                         <Route path="/finance" element={<FinanceEngine />} />
                         <Route path="/sentiment" element={<CustomerSentiment />} />
                         <Route path="/reports" element={<ExecutiveReports />} />
-                        <Route path="/integrations" element={<Placeholder title="Integrations" />} />
-                        <Route path="/team" element={<Placeholder title="Team Workspace" />} />
+                        <Route path="/integrations" element={<Data />} />
+                        <Route path="/team" element={<Settings />} />
                         <Route path="/settings" element={<Settings />} />
+                        <Route path="/terms" element={<LegalDocument type="terms" />} />
+                        <Route path="/privacy" element={<LegalDocument type="privacy" />} />
 
                         {/* Legacy routes kept */}
                         <Route path="/light" element={<LightDashboard />} />

@@ -66,6 +66,79 @@ import {
 
 export const simulateRouter = Router();
 
+export interface WhatIfModifiers {
+    demandShockPct: number;
+    pricingChangePct: number;
+    supplyCostPct: number;
+    mitigationEffortPct: number;
+}
+
+function clampNum(val: unknown, min: number, max: number): number {
+    const n = typeof val === 'number' ? val : Number(val);
+    if (!Number.isFinite(n)) return 0;
+    return Math.max(min, Math.min(max, n));
+}
+
+export function parseWhatIfModifiers(raw: unknown): WhatIfModifiers | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const obj = raw as Record<string, unknown>;
+    const parsed: WhatIfModifiers = {
+        demandShockPct: clampNum(obj.demandShockPct, -50, 50),
+        pricingChangePct: clampNum(obj.pricingChangePct, -50, 50),
+        supplyCostPct: clampNum(obj.supplyCostPct, -50, 50),
+        mitigationEffortPct: clampNum(obj.mitigationEffortPct, 0, 50),
+    };
+    if (
+        parsed.demandShockPct === 0 &&
+        parsed.pricingChangePct === 0 &&
+        parsed.supplyCostPct === 0 &&
+        parsed.mitigationEffortPct === 0
+    ) {
+        return null;
+    }
+    return parsed;
+}
+
+export function applyWhatIfModifiersToResponse<T extends Record<string, any>>(
+    response: T,
+    modifiers: WhatIfModifiers
+): T & { whatIfApplied: WhatIfModifiers } {
+    const { demandShockPct, pricingChangePct, supplyCostPct, mitigationEffortPct } = modifiers;
+    const marketDelta = demandShockPct * 0.45 + pricingChangePct * 0.25 - supplyCostPct * 0.15;
+    const rpnDelta = -demandShockPct * 0.2 + supplyCostPct * 0.55 - mitigationEffortPct * 0.45;
+    const stabilityDelta = demandShockPct * 0.2 - supplyCostPct * 0.3 + mitigationEffortPct * 0.4;
+
+    const clampScore = (v: number, min = 0, max = 100) => Math.round(Math.max(min, Math.min(max, v)) * 10) / 10;
+
+    const nextMarketScore = clampScore((Number(response.market_score) || 0) + marketDelta);
+    const nextRpn = clampScore((Number(response.blackrock_output?.rpn) || 0) + rpnDelta, 1, 100);
+    const nextStability = clampScore((Number(response.vanguard_output?.stability_score) || 0) + stabilityDelta);
+
+    const baseProj = Array.isArray(response.ecosystem_output?.financial_projection)
+        ? response.ecosystem_output.financial_projection
+        : [];
+    const nextProj = baseProj.map((row: any) => {
+        const rev = Math.round((Number(row.revenue) || 0) * (1 + demandShockPct / 100) * (1 + pricingChangePct / 100));
+        const cost = Math.round((Number(row.cost) || 0) * (1 + supplyCostPct / 100 + mitigationEffortPct * 0.002));
+        return { ...row, revenue: rev, cost, profit: rev - cost };
+    });
+
+    return {
+        ...response,
+        market_score: nextMarketScore,
+        blackrock_output: response.blackrock_output
+            ? { ...response.blackrock_output, rpn: nextRpn }
+            : response.blackrock_output,
+        vanguard_output: response.vanguard_output
+            ? { ...response.vanguard_output, stability_score: nextStability }
+            : response.vanguard_output,
+        ecosystem_output: response.ecosystem_output
+            ? { ...response.ecosystem_output, financial_projection: nextProj }
+            : response.ecosystem_output,
+        whatIfApplied: modifiers,
+    };
+}
+
 function createDefaultEvidenceOrchestrator(
     persistedDna?: {
         companyName?: string;
@@ -183,7 +256,8 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
     const organizationId = req.organizationId!;
     const userEmail = req.userEmail || 'unknown@qsimutron.com';
 
-    const rawBodyParams = (req.body as { userParams?: Partial<UserParams> })?.userParams ?? {};
+    const rawBodyParams = (req.body as { userParams?: Partial<UserParams> & { whatIfModifiers?: unknown } })?.userParams ?? {};
+    const whatIfModifiers = parseWhatIfModifiers(rawBodyParams.whatIfModifiers);
     const dnaConsent = await isConsentGranted(organizationId, userId, 'business_dna');
     const persistedDNA = dnaConsent ? await loadActiveBusinessDNA(userId).catch(() => null) : null;
     const mergedParams = dnaToUserParams(persistedDNA, rawBodyParams as Record<string, string>);
@@ -544,7 +618,11 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
             await supabaseAdmin.from('llm_requests').insert(llmRow);
         }
 
-        return res.json(response);
+        const finalResponse = whatIfModifiers
+            ? applyWhatIfModifiersToResponse(response, whatIfModifiers)
+            : response;
+
+        return res.json(finalResponse);
     } catch (err: any) {
         await slot.release();
         const latencyMs = Date.now() - startTime;

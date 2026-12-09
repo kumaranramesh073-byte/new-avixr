@@ -1,9 +1,16 @@
-import { useState } from 'react';
-import { Bell, ChevronDown, Key, Plus, ShieldCheck, Trash2, User, Users, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Bell, Check, ChevronDown, Key, Plus, ShieldCheck, Trash2, User, Users, X } from 'lucide-react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useSessionStore } from '../../store/sessionStore';
 import { useToastStore } from '../../store/toastStore';
 import { useAuthStore } from '../../store/authStore';
+import {
+    acknowledgeNotificationApi,
+    getNotificationChannelsApi,
+    listNotificationsApi,
+    type NotificationAlertItem,
+    type NotificationChannelStatusItem,
+} from '../../api/client';
 import { ENVIRONMENTS } from '../../data/constants';
 import { motion, AnimatePresence } from 'framer-motion';
 import { SidebarTrigger } from '@/components/ui/sidebar';
@@ -54,6 +61,40 @@ export default function TopBar() {
     const addToast = useToastStore((state) => state.addToast);
     const { user, logout } = useAuthStore();
     const [activeModal, setActiveModal] = useState<'profile' | 'api' | 'team' | null>(null);
+    const [alertsOpen, setAlertsOpen] = useState(false);
+    const [alerts, setAlerts] = useState<NotificationAlertItem[]>([]);
+    const [channels, setChannels] = useState<NotificationChannelStatusItem[]>([]);
+    const [alertsLoading, setAlertsLoading] = useState(false);
+
+    const refreshAlerts = async () => {
+        setAlertsLoading(true);
+        try {
+            const [alertsRes, channelsRes] = await Promise.allSettled([
+                listNotificationsApi(15),
+                getNotificationChannelsApi(),
+            ]);
+            if (alertsRes.status === 'fulfilled') setAlerts(alertsRes.value.alerts || []);
+            if (channelsRes.status === 'fulfilled') setChannels(channelsRes.value.channels || []);
+        } finally {
+            setAlertsLoading(false);
+        }
+    };
+
+    useEffect(() => {
+        void refreshAlerts();
+    }, []);
+
+    const unreadCount = alerts.filter((a) => !a.acknowledged).length;
+
+    const handleAcknowledgeAlert = async (alertId: string) => {
+        try {
+            await acknowledgeNotificationApi(alertId);
+            setAlerts((prev) => prev.map((a) => (a.id === alertId ? { ...a, acknowledged: true } : a)));
+            addToast('Alert acknowledged', 'success');
+        } catch (err) {
+            addToast(err instanceof Error ? err.message : 'Failed to acknowledge alert', 'error');
+        }
+    };
 
     const pageTitle = PAGE_TITLES[location.pathname] ?? 'Q-SIMUTRON';
 
@@ -114,10 +155,73 @@ export default function TopBar() {
                         {user?.role === 'admin' ? 'Admin' : 'User'}
                     </Badge>
 
-                    <Button variant="ghost" size="icon" className="relative h-8 w-8" aria-label="Notifications">
-                        <Bell size={15} strokeWidth={1.5} />
-                        <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-neon-pink shadow-[0_0_8px_rgba(244,114,182,0.8)]" />
-                    </Button>
+                    <DropdownMenu open={alertsOpen} onOpenChange={(open) => { setAlertsOpen(open); if (open) void refreshAlerts(); }}>
+                        <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" className="relative h-8 w-8" aria-label="Notifications">
+                                <Bell size={15} strokeWidth={1.5} />
+                                {unreadCount > 0 && (
+                                    <span className="absolute right-1.5 top-1.5 size-1.5 rounded-full bg-neon-pink shadow-[0_0_8px_rgba(244,114,182,0.8)]" />
+                                )}
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-80 p-3">
+                            <div className="mb-2 flex items-center justify-between">
+                                <span className="text-xs font-semibold">Alerts &amp; Early Warnings ({unreadCount} open)</span>
+                                <button
+                                    type="button"
+                                    onClick={() => void refreshAlerts()}
+                                    className="text-[11px] font-medium text-primary hover:underline"
+                                >
+                                    {alertsLoading ? 'Loading...' : 'Refresh'}
+                                </button>
+                            </div>
+                            <DropdownMenuSeparator />
+                            <div className="max-h-60 space-y-2 overflow-y-auto py-2">
+                                {alerts.length === 0 ? (
+                                    <p className="py-4 text-center text-xs text-muted-foreground">
+                                        No active notifications. Alerts triggered by threat thresholds will appear here.
+                                    </p>
+                                ) : (
+                                    alerts.map((a) => (
+                                        <div key={a.id} className="rounded-lg border border-border bg-muted/40 p-2.5 text-xs">
+                                            <div className="flex items-start justify-between gap-2">
+                                                <span className="font-semibold text-foreground">{a.title}</span>
+                                                <Badge variant="outline" className="text-[10px] uppercase">
+                                                    {a.severity}
+                                                </Badge>
+                                            </div>
+                                            <p className="mt-1 text-[11px] text-muted-foreground">{a.message}</p>
+                                            <div className="mt-2 flex items-center justify-between">
+                                                <span className="text-[10px] text-muted-foreground">
+                                                    {new Date(a.createdAt).toLocaleString()}
+                                                </span>
+                                                {!a.acknowledged ? (
+                                                    <button
+                                                        type="button"
+                                                        onClick={() => void handleAcknowledgeAlert(a.id)}
+                                                        className="inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary/20"
+                                                    >
+                                                        <Check size={10} /> Acknowledge
+                                                    </button>
+                                                ) : (
+                                                    <span className="text-[10px] font-medium text-emerald-600">Acknowledged</span>
+                                                )}
+                                            </div>
+                                        </div>
+                                    ))
+                                )}
+                            </div>
+                            {channels.length > 0 && (
+                                <>
+                                    <DropdownMenuSeparator />
+                                    <div className="pt-2 text-[10px] text-muted-foreground">
+                                        Channels:{' '}
+                                        {channels.map((ch) => `${ch.channel} (${ch.configured ? 'ready' : 'not configured'})`).join(' · ')}
+                                    </div>
+                                </>
+                            )}
+                        </DropdownMenuContent>
+                    </DropdownMenu>
 
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>

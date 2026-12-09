@@ -1,3 +1,4 @@
+import { Radio } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -21,7 +22,7 @@ export function ThreatsTable({ threats, headline, velocity }: { threats: Threat[
             <CardHeader className="pb-2">
                 <div className="flex items-center gap-2">
                     <div className="flex size-8 items-center justify-center rounded-lg bg-orange-100">
-                        <span className="text-sm">📡</span>
+                        <Radio size={15} className="text-orange-600" />
                     </div>
                     <div>
                         <CardTitle className="text-base">Bloomberg Intelligence</CardTitle>

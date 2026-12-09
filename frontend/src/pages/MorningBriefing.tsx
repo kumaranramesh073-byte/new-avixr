@@ -10,6 +10,7 @@ import { motion } from 'framer-motion';
 import { RefreshCw, AlertTriangle, RotateCcw } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import { DashboardTabs } from '../components/dashboard/DashboardTabs';
+import type { WhatIfScenarioModifiers } from '../components/dashboard/ExplainAndWhatIfPanel';
 import HomeCommandCenter, { type LatestSimulationSummary } from '../components/dashboard/HomeCommandCenter';
 import type { EcosystemOutput } from '../components/dashboard/types';
 
@@ -98,7 +99,7 @@ export default function MorningBriefing() {
         };
     }, [businessDNA]);
 
-    const runSimulation = useCallback(async () => {
+    const runSimulation = useCallback(async (scenarioOverride?: { note: string; modifiers: WhatIfScenarioModifiers }) => {
         const params = buildParams();
         if (!params) return;
         setLoading(true);
@@ -106,10 +107,18 @@ export default function MorningBriefing() {
         setFreeLimitReached(false);
         setData(null);
 
+        const effectiveParams = scenarioOverride
+            ? {
+                ...params,
+                priority: `${params.priority} [${scenarioOverride.note}]`,
+                whatIfModifiers: scenarioOverride.modifiers,
+            }
+            : params;
+
         try {
             const res = await fetch(`${API_BASE}/sessions/simulate-morning`, {
                 method: 'POST', headers: await getAuthHeaders(),
-                body: JSON.stringify({ userParams: params }),
+                body: JSON.stringify({ userParams: effectiveParams }),
             });
             if (!res.ok) {
                 const errJson = await res.json().catch(() => null);
@@ -153,7 +162,7 @@ export default function MorningBriefing() {
                         </p>
                     </div>
                     <div style={{ display: 'flex', gap: 8 }}>
-                        <button onClick={runSimulation} className="glass-subtle" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 10, color: 'var(--qs-gray-700)', cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit' }}>
+                        <button onClick={() => void runSimulation()} className="glass-subtle" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 10, color: 'var(--qs-gray-700)', cursor: 'pointer', fontSize: 12, fontWeight: 600, fontFamily: 'inherit' }}>
                             <RefreshCw size={12} /> Re-run
                         </button>
                         <button onClick={() => { setData(null); setError(null); }} className="glass-subtle" style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 10, color: 'var(--qs-gray-500)', cursor: 'pointer', fontSize: 12, fontFamily: 'inherit' }}>
@@ -162,7 +171,11 @@ export default function MorningBriefing() {
                     </div>
                 </div>
                 <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35 }} className="flex flex-col gap-4 pb-8">
-                    <DashboardTabs data={data} />
+                    <DashboardTabs
+                        data={data}
+                        scenarioRunning={loading}
+                        onRunScenario={(note, modifiers) => void runSimulation({ note, modifiers })}
+                    />
                     <p className="text-center text-xs text-muted-foreground px-4">
                         Generated {new Date(data.generated_at).toLocaleString()} · {data.company_name} · {businessDNA.industry}
                     </p>
@@ -187,7 +200,7 @@ export default function MorningBriefing() {
                             Upgrade Plan
                         </button>
                     ) : (
-                        <button onClick={runSimulation} className="btn btn-primary" style={{ margin: '0 auto' }}>
+                        <button onClick={() => void runSimulation()} className="btn btn-primary" style={{ margin: '0 auto' }}>
                             <RefreshCw size={13} /> Retry
                         </button>
                     )}
@@ -222,7 +235,7 @@ export default function MorningBriefing() {
             userName={user?.displayName}
             phase={loading ? 'running' : 'idle'}
             latestSimulation={latestSim}
-            onRun={runSimulation}
+            onRun={() => void runSimulation()}
             onResetDNA={resetOnboarding}
         />
     );

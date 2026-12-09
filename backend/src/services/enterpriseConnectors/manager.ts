@@ -132,18 +132,70 @@ async function withTimeout<T>(
     }
 }
 
+export interface ConnectorCircuitState {
+    consecutiveFailures: number;
+    openUntilMs: number | null;
+    isOpen: boolean;
+}
+
 export class EnterpriseConnectorManager {
     private readonly store: ConnectorStore;
     private readonly auditLogger: EnterpriseAuditLogger;
     private readonly drivers = new Map<EnterpriseConnectorType, EnterpriseConnectorDriver>();
     private readonly activeConnections = new Map<string, EnterpriseConnectorDriver>();
+    private readonly circuitStates = new Map<string, { consecutiveFailures: number; openUntilMs: number | null }>();
+    private readonly circuitFailureThreshold: number;
+    private readonly circuitCooldownMs: number;
 
     constructor(options: {
         store?: ConnectorStore;
         auditLogger?: EnterpriseAuditLogger;
+        circuitFailureThreshold?: number;
+        circuitCooldownMs?: number;
     } = {}) {
         this.store = options.store ?? new InMemoryConnectorStore();
         this.auditLogger = options.auditLogger ?? new EnterpriseAuditLogger();
+        this.circuitFailureThreshold = options.circuitFailureThreshold ?? 5;
+        this.circuitCooldownMs = options.circuitCooldownMs ?? 30_000;
+    }
+
+    getCircuitState(connectorId: string): ConnectorCircuitState {
+        const entry = this.circuitStates.get(connectorId);
+        if (!entry) return { consecutiveFailures: 0, openUntilMs: null, isOpen: false };
+        const isOpen = entry.openUntilMs !== null && Date.now() < entry.openUntilMs;
+        return {
+            consecutiveFailures: entry.consecutiveFailures,
+            openUntilMs: isOpen ? entry.openUntilMs : null,
+            isOpen,
+        };
+    }
+
+    resetCircuitBreaker(connectorId: string): void {
+        this.circuitStates.delete(connectorId);
+    }
+
+    private assertCircuitClosed(connectorId: string): void {
+        const state = this.getCircuitState(connectorId);
+        if (state.isOpen) {
+            throw new StructuredConnectorError(
+                'CIRCUIT_OPEN',
+                `Connector '${connectorId}' circuit breaker is temporarily open after repeated upstream failures.`,
+                { connectorId, retryable: true }
+            );
+        }
+    }
+
+    private recordCircuitSuccess(connectorId: string): void {
+        this.circuitStates.delete(connectorId);
+    }
+
+    private recordCircuitFailure(connectorId: string): void {
+        const prev = this.circuitStates.get(connectorId) ?? { consecutiveFailures: 0, openUntilMs: null };
+        const consecutiveFailures = prev.consecutiveFailures + 1;
+        const openUntilMs = consecutiveFailures >= this.circuitFailureThreshold
+            ? Date.now() + this.circuitCooldownMs
+            : null;
+        this.circuitStates.set(connectorId, { consecutiveFailures, openUntilMs });
     }
 
     registerDriver(driver: EnterpriseConnectorDriver): void {
@@ -420,6 +472,7 @@ export class EnterpriseConnectorManager {
         tenant: TenantContext
     ): Promise<ReadOnlyQueryResult> {
         const record = await this.requireAuthorizedRecord(connectorId, tenant, 'query_execution');
+        this.assertCircuitClosed(connectorId);
         const driver = this.getDriver(record.config.type, connectorId);
 
         let validated;
@@ -463,6 +516,7 @@ export class EnterpriseConnectorManager {
                 'Read-only query execution'
             );
 
+            this.recordCircuitSuccess(connectorId);
             await this.auditLogger.log({
                 eventType: 'query_execution_attempt',
                 organizationId: tenant.organizationId,
@@ -474,6 +528,7 @@ export class EnterpriseConnectorManager {
             });
             return result;
         } catch (err: any) {
+            this.recordCircuitFailure(connectorId);
             const code = err instanceof StructuredConnectorError ? err.code : 'QUERY_FAILED';
             await this.auditLogger.log({
                 eventType: 'query_execution_attempt',
