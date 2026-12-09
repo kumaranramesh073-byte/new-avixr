@@ -10,6 +10,35 @@ import { randomUUID } from 'node:crypto';
 import { supabaseAdmin } from '../middleware/auth.js';
 
 export type AlertSeverity = 'critical_sos' | 'high' | 'medium' | 'low';
+export type NotificationChannel = 'web_push' | 'email' | 'sms' | 'whatsapp';
+
+export interface NotificationChannelDispatchResult {
+    channel: NotificationChannel;
+    status: 'dispatched' | 'not_configured' | 'failed';
+    delivered: boolean;
+    reason?: string;
+}
+
+export interface NotificationChannelAdapter {
+    readonly channel: NotificationChannel;
+    isConfigured(): boolean;
+    send(alert: AlertDispatchRecord, target: string): Promise<NotificationChannelDispatchResult>;
+}
+
+export class UnconfiguredChannelAdapter implements NotificationChannelAdapter {
+    constructor(public readonly channel: NotificationChannel, private readonly missingEnvHint: string) {}
+    isConfigured(): boolean {
+        return false;
+    }
+    async send(_alert: AlertDispatchRecord, _target: string): Promise<NotificationChannelDispatchResult> {
+        return {
+            channel: this.channel,
+            status: 'not_configured',
+            delivered: false,
+            reason: `External credentials (${this.missingEnvHint}) are not activated.`,
+        };
+    }
+}
 
 export interface PushSubscriptionRecord {
     id: string;
@@ -60,6 +89,7 @@ export interface NotificationStore {
     acknowledgeAlert(alertId: string, organizationId: string, userId: string): Promise<AlertDispatchRecord>;
     listUnacknowledgedCriticalBefore(cutoffIso: string, organizationId?: string): Promise<AlertDispatchRecord[]>;
     markEscalated(alertId: string, escalatedAt: string): Promise<void>;
+    listAlerts(organizationId: string, limit?: number): Promise<AlertDispatchRecord[]>;
 }
 
 export class InMemoryNotificationStore implements NotificationStore {
@@ -132,6 +162,14 @@ export class InMemoryNotificationStore implements NotificationStore {
             existing.escalated = true;
             existing.escalatedAt = escalatedAt;
         }
+    }
+
+    async listAlerts(organizationId: string, limit = 50): Promise<AlertDispatchRecord[]> {
+        return Array.from(this.alerts.values())
+            .filter((a) => a.organizationId === organizationId)
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+            .slice(0, limit)
+            .map((a) => ({ ...a }));
     }
 }
 
@@ -266,6 +304,17 @@ export class SupabaseNotificationStore implements NotificationStore {
             .update({ escalated: true, escalated_at: escalatedAt })
             .eq('id', alertId);
     }
+
+    async listAlerts(organizationId: string, limit = 50): Promise<AlertDispatchRecord[]> {
+        if (!supabaseAdmin) return [];
+        const { data } = await supabaseAdmin
+            .from('alerts_notifications')
+            .select('*')
+            .eq('organization_id', organizationId)
+            .order('created_at', { ascending: false })
+            .limit(limit);
+        return (data ?? []) as AlertDispatchRecord[];
+    }
 }
 
 export class WebPushService {
@@ -338,6 +387,19 @@ export class WebPushService {
 
     async acknowledgeAlert(organizationId: string, userId: string, alertId: string): Promise<AlertDispatchRecord> {
         return this.store.acknowledgeAlert(alertId, organizationId, userId);
+    }
+
+    async listAlerts(organizationId: string, limit = 50): Promise<AlertDispatchRecord[]> {
+        return this.store.listAlerts(organizationId, limit);
+    }
+
+    getChannelAdapters(): NotificationChannelAdapter[] {
+        return [
+            new UnconfiguredChannelAdapter('web_push', 'VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY'),
+            new UnconfiguredChannelAdapter('email', 'SENDGRID_API_KEY (excluded/unactivated)'),
+            new UnconfiguredChannelAdapter('sms', 'TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN (excluded/unactivated)'),
+            new UnconfiguredChannelAdapter('whatsapp', 'TWILIO_WHATSAPP_FROM (excluded/unactivated)'),
+        ];
     }
 
     async runEscalationSweep(organizationId?: string, nowMs = Date.now()): Promise<{ escalatedCount: number; escalatedIds: string[] }> {

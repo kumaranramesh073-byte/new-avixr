@@ -43,6 +43,27 @@ export function createNotificationsRouter(service: WebPushService = new WebPushS
         }
     });
 
+    router.get('/alerts', async (req: Request, res: Response) => {
+        try {
+            if (!req.organizationId) {
+                res.status(401).json({ error: 'Authentication required' });
+                return;
+            }
+            const alerts = await service.listAlerts(req.organizationId);
+            res.json({ alerts, count: alerts.length });
+        } catch (err) {
+            handleError(res, err);
+        }
+    });
+
+    router.get('/channels', (_req: Request, res: Response) => {
+        const channels = service.getChannelAdapters().map((a) => ({
+            channel: a.channel,
+            configured: a.isConfigured(),
+        }));
+        res.json({ channels });
+    });
+
     router.post('/alerts', async (req: Request, res: Response) => {
         try {
             if (!req.organizationId) {

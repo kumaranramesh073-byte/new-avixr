@@ -40,6 +40,7 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { createWebSocketServer } from './ws.js';
 import { requireAuth, requireAdmin } from './middleware/auth.js';
+import { securityHeadersMiddleware, createApiRateLimiter } from './middleware/security.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -47,6 +48,9 @@ const __dirname = path.dirname(__filename);
 validateRazorpayStartupConfig();
 
 const app = express();
+
+app.use(securityHeadersMiddleware);
+app.use('/api', createApiRateLimiter({ windowMs: 60_000, maxRequests: 120 }));
 
 app.use(cors({
     origin: (origin, callback) => {
