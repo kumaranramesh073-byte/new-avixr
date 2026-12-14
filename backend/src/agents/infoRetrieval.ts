@@ -15,10 +15,11 @@ export async function executeInfoRetrieval(
     console.log(`[Agent] InfoRetrieval → Tooling...`);
 
     let content;
+    const source = (step.dataSource as DataSourceType) || 'unconfigured';
     if (step.type === 'table') {
-        content = await generateTable(query, (step.dataSource as DataSourceType) || 'snowflake');
+        content = await generateTable(query, source, step.organizationId);
     } else {
-        content = await generateTextAnalysis(query, (step.dataSource as DataSourceType) || 'azure');
+        content = await generateTextAnalysis(query, source, step.organizationId);
     }
 
     return {

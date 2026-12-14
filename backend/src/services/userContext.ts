@@ -15,6 +15,8 @@ export interface BusinessDNA {
     industry: string;
     teamSize: string;
     goals: string[];
+    isActive?: boolean;
+    createdAt?: string;
     updatedAt?: string;
 }
 
@@ -45,6 +47,8 @@ function rowToDNA(row: Record<string, any>): BusinessDNA {
         industry: asString(row.industry),
         teamSize: asString(row.team_size),
         goals: asStringArray(row.goals),
+        isActive: typeof row.is_active === 'boolean' ? row.is_active : undefined,
+        createdAt: row.created_at,
         updatedAt: row.updated_at,
     };
 }
@@ -94,16 +98,16 @@ export async function saveActiveBusinessDNA(
     }
 
     const activeList = existingRows ?? [];
-    const existingActiveId = activeList[0]?.id as string | undefined;
 
-    if (activeList.length > 1) {
-        const extraIds = activeList.slice(1).map((r: { id: string }) => r.id);
+    // Archive all prior active Business DNA profile(s) to preserve version history
+    if (activeList.length > 0) {
+        const activeIds = activeList.map((r: { id: string }) => r.id);
         const { error: deactErr } = await supabaseAdmin
             .from('business_dna_profiles')
             .update({ is_active: false, updated_at: now })
-            .in('id', extraIds);
+            .in('id', activeIds);
         if (deactErr) {
-            throw new Error(`Failed to deactivate duplicate DNA profiles: ${deactErr.message}`);
+            throw new Error(`Failed to archive previous Business DNA version: ${deactErr.message}`);
         }
     }
 
@@ -119,27 +123,36 @@ export async function saveActiveBusinessDNA(
         updated_at: now,
     };
 
-    const writeQuery = existingActiveId
-        ? supabaseAdmin
-            .from('business_dna_profiles')
-            .update(dnaPayload)
-            .eq('id', existingActiveId)
-            .eq('user_id', userId)
-            .select('id, user_id, company_name, company_website, company_description, industry, team_size, goals, updated_at')
-            .single()
-        : supabaseAdmin
-            .from('business_dna_profiles')
-            .insert(dnaPayload)
-            .select('id, user_id, company_name, company_website, company_description, industry, team_size, goals, updated_at')
-            .single();
-
-    const { data, error } = await writeQuery;
+    const { data, error } = await supabaseAdmin
+        .from('business_dna_profiles')
+        .insert(dnaPayload)
+        .select('id, user_id, company_name, company_website, company_description, industry, team_size, goals, is_active, created_at, updated_at')
+        .single();
 
     if (error || !data) {
         throw new Error(`Failed to save Business DNA: ${error?.message ?? 'unknown error'}`);
     }
 
     return rowToDNA(data);
+}
+
+export async function loadBusinessDNAHistory(
+    userId: string,
+    limit = 20
+): Promise<BusinessDNA[]> {
+    const safeLimit = Math.min(50, Math.max(1, limit));
+    const { data, error } = await supabaseAdmin
+        .from('business_dna_profiles')
+        .select('id, user_id, company_name, company_website, company_description, industry, team_size, goals, is_active, created_at, updated_at')
+        .eq('user_id', userId)
+        .order('updated_at', { ascending: false })
+        .limit(safeLimit);
+
+    if (error) {
+        throw new Error(`Failed to load Business DNA history: ${error.message}`);
+    }
+
+    return (data ?? []).map(rowToDNA);
 }
 
 export async function deactivateActiveBusinessDNA(userId: string): Promise<void> {

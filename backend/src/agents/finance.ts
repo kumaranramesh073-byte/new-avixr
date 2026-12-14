@@ -6,8 +6,8 @@
 
 import { callClaude } from '../groq.js';
 import { generateChart } from '../tools/chartingTool.js';
+import { fetchFromDataFabric, type DataSourceType } from '../dataFabric/index.js';
 import type { OrchestrationStep, ApplicationDataObject } from '../agentTypes.js';
-import type { DataSourceType } from '../dataFabric/index.js';
 
 const AGENT_SYSTEM_PROMPT = `You are FINANCIAL ANALYSIS AGENT (codename: LEDGER-MAX-X) inside Qsimutron.
 You produce "Deep Research" financial simulations and P&L deep-dives (15+ pages).
@@ -38,12 +38,20 @@ export async function executeFinance(
     console.log(`[Agent] Finance → Executing...`);
 
     let content;
+    const source = (step.dataSource as DataSourceType) || 'unconfigured';
     if (step.type === 'chart') {
-        content = await generateChart(query, (step.dataSource as DataSourceType) || 'snowflake');
+        content = await generateChart(query, source, step.organizationId);
     } else {
+        const fetched = source !== 'unconfigured'
+            ? await fetchFromDataFabric(source, query, step.organizationId)
+            : null;
+        const retrievedNote = fetched && fetched.retrieved && fetched.rows.length > 0
+            ? `Verified Retrieved Data (${fetched.source}, ${fetched.rowCount} rows): ${JSON.stringify(fetched.rows.slice(0, 20))}`
+            : `External Data Status: No live external warehouse/ERP records were retrieved (${fetched?.summary ?? 'no external connector configured'}). Never pretend you queried Snowflake, SAP, Azure, BigQuery, or any customer DB, and never present fabricated numbers as retrieved customer financials.`;
+
         const text = await callClaude(
-            AGENT_SYSTEM_PROMPT + `\nRaw context: Financial analysis. Provide a MINIMUM of 15 distinct sections.`,
-            `Enterprise query: "${query}"\nStep objective: "${step.title}"\nExecute deep research and output a comprehensive 15+ page report with all requested sections.`,
+            AGENT_SYSTEM_PROMPT + `\nDATA INTEGRITY RULE: Analyze ONLY provided Business DNA / retrieved rows; state transparently when external records are unavailable.`,
+            `Enterprise query: "${query}"\nStep objective: "${step.title}"\n${retrievedNote}\nExecute structured strategic financial reasoning grounded strictly in the provided context.`,
             4000
         );
         content = { summary: text };

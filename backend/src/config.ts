@@ -50,6 +50,9 @@ export const config = {
     // Grounding search providers (primary → fallback chain)
     tavilyApiKey: process.env.TAVILY_API_KEY || '',
     xaiApiKey: process.env.XAI_API_KEY || '',
+    // Real Financial API Providers (Server-side only)
+    finnhubApiKey: (process.env.FINNHUB_API_KEY || '').trim(),
+    alphaVantageApiKey: (process.env.ALPHA_VANTAGE_API_KEY || '').trim(),
     // Razorpay Payments (Server-side only — supports both rzp_test_* and rzp_live_*)
     razorpayKeyId: (process.env.RAZORPAY_KEY_ID || '').trim(),
     razorpayKeySecret: (process.env.RAZORPAY_KEY_SECRET || '').trim(),

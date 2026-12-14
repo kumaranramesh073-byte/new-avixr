@@ -6,9 +6,8 @@
 
 import { callClaude } from '../groq.js';
 import { generateChart } from '../tools/chartingTool.js';
-import { generateTextAnalysis } from '../tools/textRetriever.js';
+import { fetchFromDataFabric, type DataSourceType } from '../dataFabric/index.js';
 import type { OrchestrationStep, ApplicationDataObject } from '../agentTypes.js';
-import type { DataSourceType } from '../dataFabric/index.js';
 
 const AGENT_SYSTEM_PROMPT = `You are PREDICTIVE ANALYSIS AGENT (codename: ORACLE-MAX-7) inside Qsimutron.
 You produce "Deep Research" predictive modeling and Bayesian forecasts (15+ pages).
@@ -39,13 +38,20 @@ export async function executePredictiveAnalysis(
     console.log(`[Agent] PredictiveAnalysis → Executing...`);
 
     let content;
+    const source = (step.dataSource as DataSourceType) || 'unconfigured';
     if (step.type === 'chart') {
-        content = await generateChart(query, (step.dataSource as DataSourceType) || 'bigquery');
+        content = await generateChart(query, source, step.organizationId);
     } else {
-        // Override the text retriever with our custom Bayesian prompt
+        const fetched = source !== 'unconfigured'
+            ? await fetchFromDataFabric(source, query, step.organizationId)
+            : null;
+        const retrievedNote = fetched && fetched.retrieved && fetched.rows.length > 0
+            ? `Verified Retrieved Data (${fetched.source}, ${fetched.rowCount} rows): ${JSON.stringify(fetched.rows.slice(0, 20))}`
+            : `External Data Status: No live historical dataset retrieved (${fetched?.summary ?? 'no external connector configured'}). Explicitly note when historical telemetry is absent; never fabricate queried rows.`;
+
         const text = await callClaude(
-            AGENT_SYSTEM_PROMPT + `\nRaw context: Predictive analysis. Provide a MINIMUM of 15 distinct sections.`,
-            `Enterprise query: "${query}"\nStep objective: "${step.title}"\nExecute deep research and output a comprehensive 15+ page report with all requested sections.`,
+            AGENT_SYSTEM_PROMPT + `\nDATA INTEGRITY RULE: Ground statistical analysis strictly in retrieved data and explicitly note when no external time-series records exist.`,
+            `Enterprise query: "${query}"\nStep objective: "${step.title}"\n${retrievedNote}\nExecute structured Bayesian predictive reasoning.`,
             4000
         );
         content = { summary: text };

@@ -20,6 +20,7 @@ export type AgentType =
 export interface OrchestrationStep extends PlanStep {
     stepOrder: number;
     agent: AgentType;
+    organizationId?: string;
 }
 
 export interface OrchestrationPlan {

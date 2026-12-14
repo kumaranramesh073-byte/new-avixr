@@ -22,6 +22,7 @@ import {
     logAgentActivity,
     saveAgentOutput,
 } from '../services/userContext.js';
+import { isConsentGranted } from '../services/consentService.js';
 
 import type { OrchestrationStep } from '../agentTypes.js';
 
@@ -43,7 +44,8 @@ agentsRouter.post('/:name/run', async (req: Request, res: Response) => {
     const organizationId = req.organizationId!;
 
     const baseQuery = query?.trim() || DEFAULT_QUERIES[agentName] || 'Provide a comprehensive enterprise intelligence analysis.';
-    const dna = await loadActiveBusinessDNA(userId).catch(() => null);
+    const dnaConsent = await isConsentGranted(organizationId, userId, 'business_dna');
+    const dna = dnaConsent ? await loadActiveBusinessDNA(userId).catch(() => null) : null;
     const dnaCtx = formatDnaSummary(dna);
     const finalQuery = dnaCtx
         ? `${baseQuery}\n[Business DNA: ${dnaCtx}]`
@@ -56,7 +58,8 @@ agentsRouter.post('/:name/run', async (req: Request, res: Response) => {
         description: finalQuery,
         agent: agentName as any,
         type: 'text',
-        dataSource: 'c3ai',
+        dataSource: 'unconfigured',
+        organizationId,
     };
 
     const startTime = Date.now();

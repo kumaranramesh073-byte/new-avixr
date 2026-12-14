@@ -1,6 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   Enterprise GenAI Platform — Charting Tool
-   Invokes the Data Fabric to get structured data, then formats it as ChartContentData.
+   Q-Simutron — Charting Tool (Real Retrieved Data Only)
+   Retrieves real records from a configured Data Fabric connector first.
+   Never instructs an LLM to invent metrics or falls back to fake chart points.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { fetchFromDataFabric, type DataSourceType } from '../dataFabric/index.js';
@@ -9,34 +10,46 @@ import type { ChartContentData } from '../types.js';
 
 export async function generateChart(
     query: string,
-    source: DataSourceType
+    source: DataSourceType,
+    organizationId?: string
 ): Promise<ChartContentData> {
     console.log(`[Tool] ChartingTool triggered via ${source}`);
 
-    // 1. Fetch raw underlying data from the data fabric
-    const rawData = await fetchFromDataFabric(source, query, "Extract metrics for charting.");
+    const rawData = await fetchFromDataFabric(source, query, organizationId);
 
-    // 2. Use LLM to format the raw data into our strictly typed ChartContentData
+    if (!rawData.retrieved || rawData.rows.length === 0) {
+        return {
+            summary: rawData.summary || `No verified data retrieved from ${rawData.source} (${rawData.status}).`,
+            chartType: 'bar',
+            data: [],
+            xKey: 'name',
+            bars: [],
+        };
+    }
+
     const rawChart = await callClaude(
-        `You are a chart generator for the Qsimutron platform.
-Given this raw enterprise data, generate a Recharts-compatible ChartContentData JSON object.
+        `You are a strict data formatter for Q-Simutron.
+Transform ONLY the retrieved rows below into a Recharts-compatible ChartContentData JSON object.
+CRITICAL RULES:
+- Use ONLY numbers and labels explicitly present in the retrieved rows below.
+- NEVER invent, extrapolate, or synthesize missing metrics or categories.
 Return ONLY valid JSON (no markdown):
-{"summary":"1-sentence metric finding.","chartType":"bar","data":[{"name":"Label","value":number}],"xKey":"name","bars":[{"key":"value","color":"#2563FF","name":"Metric Name"}]}
-Raw Data: ${JSON.stringify(rawData)}
+{"summary":"1-sentence factual summary of the retrieved metrics.","chartType":"bar","data":[{"name":"Label","value":number}],"xKey":"name","bars":[{"key":"value","color":"#2563FF","name":"Metric Name"}]}
+Retrieved Rows (${rawData.rowCount} from ${rawData.source}): ${JSON.stringify(rawData.rows.slice(0, 30))}
 Original Query: ${query}`,
-        `Format as ChartContentData. Include 4-6 realistic data points.`,
+        'Format retrieved rows strictly as ChartContentData without inventing values.',
         600
     );
 
     try {
-        return JSON.parse(rawChart.replace(/```json|```/g, '').trim());
+        return JSON.parse(rawChart.replace(/```json|```/g, '').trim()) as ChartContentData;
     } catch {
         return {
-            summary: 'Data aggregated successfully.',
+            summary: `Retrieved ${rawData.rowCount} row(s) from ${rawData.source}, but could not map numeric series cleanly.`,
             chartType: 'bar',
-            data: [{ name: 'A', value: 0.9 }, { name: 'B', value: 0.5 }, { name: 'C', value: 0.3 }],
+            data: [],
             xKey: 'name',
-            bars: [{ key: 'value', color: '#2563FF', name: 'Score' }],
+            bars: [],
         };
     }
 }

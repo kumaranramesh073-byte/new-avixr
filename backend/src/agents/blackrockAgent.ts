@@ -6,6 +6,12 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { callGroq, parseJSON } from '../groq.js';
+import { clampRange, roundTo } from '../utils/math.js';
+import {
+    assessFmeaRegister,
+    type FmeaAssessmentProposal,
+    type FmeaRegisterSummary,
+} from '../utils/fmea.js';
 import type { BloombergOutput } from './bloombergAgent.js';
 
 export interface BlackRockOutput {
@@ -15,6 +21,7 @@ export interface BlackRockOutput {
     capital_recommendation: string;
     mermaid_graph_code: string;
     raw_analysis: string;
+    fmea?: FmeaRegisterSummary;
 }
 
 const BLACKROCK_SYSTEM = `You are the BlackRock Principle Agent for Q-SIMUTRON, embodying the BlackRock Aladdin risk engine.
@@ -27,7 +34,9 @@ ANALYSIS FRAMEWORK (Aladdin-inspired):
 1. SYSTEMIC RISK: How does this threat propagate across the broader ecosystem?
 2. CORRELATION MATRIX: What other markets, sectors, or stakeholders are exposed?
 3. RIPPLE EFFECT MAPPING: If Competitor X does Y, what happens to supply chains, talent, customers, and capital?
-4. RISK PRIORITY NUMBER (RPN): Severity × Probability × Detectability (0-100 scale, higher = more critical)
+4. LEGACY MACRO-RISK INDEX ("rpn", 0-100) & STANDARDIZED FMEA ("fmea_items", 1-10 S/O/D):
+   - "rpn" (0-100) is preserved as the legacy macro-risk index for downstream simulation compatibility.
+   - For "fmea_items", propose integer 1-10 ratings for Severity (S), Occurrence (O), and Detection (D) where HIGHER Detection means HARDER to detect before impact (1 = certain early detection, 10 = undetectable). Do NOT compute RPN yourself; the backend calculates RPN = S x O x D (1-1000).
 5. CAPITAL REALLOCATION: Where should capital shift? Offensive vs. defensive posture?
 
 MERMAID GRAPH RULES:
@@ -45,7 +54,20 @@ Return ONLY valid JSON matching this exact schema:
   "ripple_effects": ["Effect 1 description", "Effect 2 description", "Effect 3 description", "Effect 4 description"],
   "capital_recommendation": "One-paragraph Aladdin-style capital reallocation recommendation",
   "mermaid_graph_code": "graph TD\\n A[Market Event] --> B[...]\\n...",
-  "raw_analysis": "2-3 sentence macro-risk summary"
+  "raw_analysis": "2-3 sentence macro-risk summary",
+  "fmea_items": [
+    {
+      "failureMode": "Specific failure mode",
+      "failureEffect": "Downstream business effect",
+      "potentialCause": "Root cause",
+      "severity": <integer 1-10>,
+      "severityRationale": "Why this severity",
+      "occurrence": <integer 1-10>,
+      "occurrenceRationale": "Why this occurrence",
+      "detection": <integer 1-10, higher = harder to detect before impact>,
+      "detectionRationale": "Why this detection difficulty"
+    }
+  ]
 }`;
 
 export async function runBlackRockAgent(
@@ -72,33 +94,23 @@ ${bloombergOutput.threats.map(t => `  [${t.severity.toUpperCase()}] ${t.signal}`
 Bloomberg Summary: ${bloombergOutput.raw_summary}
 
 RAW MARKET DATA:
-${publicDataContext || 'No live data — use Bloomberg report and industry parameters.'}
+${publicDataContext || 'No live market data was retrieved — base risk analysis strictly on the Bloomberg report and stated parameters, and note missing market data.'}
 
 Perform your full Aladdin risk analysis. Generate the RPN, ripple effects, and the Mermaid causal graph.`;
 
-    let raw = '';
-    try {
-        raw = await callGroq(BLACKROCK_SYSTEM, userPrompt, 2000);
-    } catch (err: any) {
-        console.warn(`[BlackRock Agent] LLM call failed (${err.message}) — using fallback.`);
+    const raw = await callGroq(BLACKROCK_SYSTEM, userPrompt, 2000);
+    const parsed = parseJSON<(BlackRockOutput & { fmea_items?: FmeaAssessmentProposal[] }) | null>(
+        raw,
+        null as unknown as BlackRockOutput
+    );
+    if (!parsed || typeof parsed.rpn !== 'number') {
+        throw new Error('BlackRock Agent returned invalid or empty JSON response');
     }
 
-    const fallback: BlackRockOutput = {
-        rpn: 68,
-        risk_category: 'HIGH EXPOSURE',
-        ripple_effects: [
-            `Competitor aggression in ${userParams.industry} creates pricing pressure cascading to margin compression`,
-            `Talent migration risk increases as competitor raises compensation benchmarks`,
-            `Customer acquisition costs rise as competitive spend intensifies in the market`,
-            `Supply chain partners may reprioritize capacity allocation toward better-funded rivals`,
-        ],
-        capital_recommendation: `Given the elevated RPN, Aladdin recommends shifting 15-20% of discretionary budget from growth to defensive R&D and customer retention. Increase monitoring cadence on ${userParams.competitor} signals.`,
-        mermaid_graph_code: `graph TD\n    A[Competitor Move]:::danger --> B[Market Pricing Pressure]:::warn\n    B --> C[Margin Compression]:::danger\n    B --> D[Customer Acquisition Cost Rise]:::warn\n    C --> E[Reduce Headcount Risk]:::danger\n    D --> F[Revenue Growth Slowdown]:::warn\n    F --> G[Defensive Pivot Required]:::safe\n    classDef danger fill:#ef4444,color:#fff\n    classDef warn fill:#eab308,color:#000\n    classDef safe fill:#22c55e,color:#fff`,
-        raw_analysis: `Systemic risk elevated. Multi-vector threat from ${userParams.industry} competitor activity. Aladdin model indicates high correlation between current signals and prior market disruption patterns.`,
-    };
-
-    const parsed = parseJSON<BlackRockOutput>(raw, fallback);
-    parsed.rpn = Math.max(0, Math.min(100, parsed.rpn ?? 68));
+    parsed.rpn = clampRange(roundTo(parsed.rpn, 0), 0, 100, 'rpn');
+    parsed.ripple_effects = Array.isArray(parsed.ripple_effects) ? parsed.ripple_effects : [];
+    parsed.fmea = assessFmeaRegister(parsed.fmea_items);
+    delete parsed.fmea_items;
 
     // Ensure mermaid code is clean (strip outer backtick blocks if present)
     if (parsed.mermaid_graph_code?.includes('```')) {

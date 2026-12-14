@@ -1,34 +1,30 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   Enterprise GenAI Platform — Resource Routes
-   Data sources read live from Supabase `data_source_configs` for the user's
-   organization (no fake "Connected" / "2.4M records" claims).
+   Q-Simutron — Enterprise Data Source & Connector Routes
+   Manages encrypted external connector configurations in Supabase
+   `data_source_configs` and runs genuine live connection checks & queries.
+   Never fabricates "Connected" status or mock enterprise data.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { Router, type Request, type Response } from 'express';
 import { supabaseAdmin } from '../middleware/auth.js';
+import { encryptCredentials, sanitizeErrorMessage } from '../services/credentialVault.js';
+import { isConsentGranted } from '../services/consentService.js';
+import {
+    CONNECTOR_CATALOG,
+    executeConnectorQuery,
+    getCatalogEntry,
+    normalizeConnectorType,
+    rowToResolvedConfig,
+    testConnectorConnection,
+    type ResolvedConnectorConfig,
+} from '../dataFabric/index.js';
 
 export const resourcesRouter = Router();
 
-// Supported connector catalog (default Disconnected until configured in data_source_configs)
-const CONNECTOR_CATALOG = [
-    { name: 'Snowflake', type: 'Data Warehouse', region: 'Unconfigured' },
-    { name: 'SAP S/4HANA', type: 'ERP System', region: 'Unconfigured' },
-    { name: 'Azure Data Lake', type: 'Cloud Storage', region: 'Unconfigured' },
-    { name: 'Salesforce CRM', type: 'CRM Platform', region: 'Unconfigured' },
-    { name: 'OSI PI Historian', type: 'Time Series', region: 'Unconfigured' },
-    { name: 'IBM Maximo', type: 'Asset Mgmt', region: 'Unconfigured' },
-    { name: 'Google BigQuery', type: 'Analytics', region: 'Unconfigured' },
-    { name: 'Delta Lake', type: 'Data Lakehouse', region: 'Unconfigured' },
-    { name: 'Apache Kafka', type: 'Event Streaming', region: 'Unconfigured' },
-    { name: 'AWS Redshift', type: 'Data Warehouse', region: 'Unconfigured' },
-    { name: 'MongoDB Atlas', type: 'Document Store', region: 'Unconfigured' },
-    { name: 'Weaviate', type: 'Vector Database', region: 'Unconfigured' },
-];
-
 const MODELS = [
-    { name: 'Reliability Prediction v3.2', type: 'Classification', accuracy: 'N/A', lastTrained: 'Catalog', status: 'Staging', framework: 'XGBoost + LSTM', version: 'v3.2.1', predictions: '0' },
-    { name: 'Demand Forecasting v2.1', type: 'Time Series', accuracy: 'N/A', lastTrained: 'Catalog', status: 'Staging', framework: 'TFT + Prophet', version: 'v2.1.0', predictions: '0' },
-    { name: 'Anomaly Detection v4.0', type: 'Unsupervised', accuracy: 'N/A', lastTrained: 'Catalog', status: 'Staging', framework: 'Isolation Forest + AE', version: 'v4.0.3', predictions: '0' },
+    { name: 'Reliability Prediction v3.2', type: 'Classification', accuracy: 'Unverified', lastTrained: 'Catalog', status: 'Staging', framework: 'XGBoost + LSTM', version: 'v3.2.1', predictions: '0' },
+    { name: 'Demand Forecasting v2.1', type: 'Time Series', accuracy: 'Unverified', lastTrained: 'Catalog', status: 'Staging', framework: 'TFT + Prophet', version: 'v2.1.0', predictions: '0' },
+    { name: 'Anomaly Detection v4.0', type: 'Unsupervised', accuracy: 'Unverified', lastTrained: 'Catalog', status: 'Staging', framework: 'Isolation Forest + AE', version: 'v4.0.3', predictions: '0' },
 ];
 
 const SUITES = [
@@ -42,23 +38,90 @@ const SUITES = [
 ];
 
 const ARCH_SECTIONS = [
-    { title: 'Data Integration', items: ['SAP Hana', 'Oracle', 'Salesforce', 'IBM Maximo', 'OSI PI', 'AWS IoT', 'Amazon Kinesis', 'Azure Data Lake'], color: '#1E40AF' },
+    { title: 'Data Integration', items: ['SAP S/4HANA', 'Snowflake', 'Google BigQuery', 'Azure Data Lake', 'Delta Lake', 'Salesforce CRM', 'AWS Redshift', 'Apache Kafka', 'MongoDB Atlas', 'Weaviate', 'OSI PI Historian', 'IBM Maximo'], color: '#1E40AF' },
     { title: 'Extensible Data Models', items: ['Cross-Industry Foundation', 'Reliability', 'Inventory', 'Supply Chain', 'Energy Management', 'CRM', 'Fraud'], color: '#065F46' },
-    { title: 'Data Persistence', items: ['NoSQL', 'RDBMS', 'Key Value Store', 'Distributed File System', 'Cloud Object Storage', 'HDFS'], color: '#7C2D12' },
+    { title: 'Data Persistence', items: ['PostgreSQL', 'MongoDB', 'Weaviate Vector DB', 'ADLS Gen2', 'Delta Lakehouse', 'Snowflake'], color: '#7C2D12' },
     { title: 'ML Framework', items: ['ML Pipeline', 'Qsimutron Ex Machina', 'AutoML', 'Feature Store', 'Experiment Tracking'], color: '#0369A1' },
-    { title: 'Continuous Analytics', items: ['Batch', 'Map Reduce', 'Queue', 'Stream', 'CEP', 'Real-time'], color: '#BE185D' },
-    { title: 'Platform Management', items: ['Access Control', 'Auto Scaling', 'Multitenancy', 'Time Series', 'Deployment', 'Monitoring'], color: '#374151' },
-    { title: 'App Dev Tools', items: ['Jupyter', 'Eclipse', 'R Studio', 'VS Code', 'Git'], color: '#0F766E' },
-    { title: 'UI Frameworks', items: ['React', 'TypeScript', 'Angular', 'Vue'], color: '#DC2626' },
+    { title: 'Continuous Analytics', items: ['Batch', 'Queue', 'Stream (Kafka)', 'Time Series (OSI PI)', 'Real-time'], color: '#BE185D' },
+    { title: 'Platform Management', items: ['Access Control (RLS)', 'Encrypted Vault (AES-256-GCM)', 'Multitenancy', 'Monitoring'], color: '#374151' },
+    { title: 'App Dev Tools', items: ['TypeScript', 'Node.js', 'SQL', 'OData', 'GraphQL'], color: '#0F766E' },
+    { title: 'UI Frameworks', items: ['React', 'TypeScript', 'Next.js', 'Vite'], color: '#DC2626' },
 ];
 
-// ─── Routes ───────────────────────────────────────────────────────────────────
+const SAFE_SELECT_COLS =
+    'id, name, source_type, status, host, port, database_name, schema_name, warehouse, username, sync_interval_mins, last_sync_at, record_count, error_message, metadata, created_at, updated_at';
+
+function mapStatusLabel(row: Record<string, any>): string {
+    if (row.error_message) {
+        const lower = String(row.error_message).toLowerCase();
+        if (lower.includes('authentication')) return 'Authentication Failed';
+        return 'Connection Failed';
+    }
+    if (row.status === 'connected') return 'Connected';
+    if (row.status === 'not_configured') return 'Not Configured';
+    return 'Not Connected';
+}
+
+function formatConfiguredRow(row: Record<string, any>) {
+    const entry = getCatalogEntry(row.source_type || row.name);
+    const labelStatus = mapStatusLabel(row);
+    const meta = (row.metadata as Record<string, unknown>) || {};
+    return {
+        id: row.id,
+        name: row.name,
+        type: entry?.category ?? row.source_type,
+        sourceType: entry?.type ?? normalizeConnectorType(row.source_type || row.name) ?? row.source_type,
+        protocol: entry?.protocol ?? 'Custom',
+        sdkOrApi: entry?.sdkOrApi ?? '',
+        records: String(row.record_count ?? 0),
+        status: labelStatus,
+        health: labelStatus === 'Connected' ? 100 : 0,
+        lastSync: row.last_sync_at ? new Date(row.last_sync_at).toISOString() : 'Never',
+        region: String(meta.region || 'Custom'),
+        host: row.host ?? null,
+        port: row.port ?? null,
+        databaseName: row.database_name ?? null,
+        schemaName: row.schema_name ?? null,
+        warehouse: row.warehouse ?? null,
+        username: row.username ?? null,
+        errorMessage: row.error_message ?? null,
+        configured: true,
+    };
+}
+
+function buildInputCredentials(body: Record<string, unknown>): Record<string, string> {
+    const out: Record<string, string> = {};
+    const credsObj = (body.credentials && typeof body.credentials === 'object')
+        ? (body.credentials as Record<string, unknown>)
+        : {};
+    for (const [k, v] of Object.entries(credsObj)) {
+        if (v !== undefined && v !== null && String(v).trim() !== '') {
+            out[k] = String(v).trim();
+        }
+    }
+    // Also accept top-level optional secret fields from UI forms
+    for (const key of ['password', 'token', 'oauthToken', 'privateKey', 'privateKeyPass', 'apiKey', 'accessToken', 'clientId', 'clientSecret', 'tenantId', 'sasToken', 'serviceAccountJson', 'connectionString', 'saslMechanism', 'tokenUrl', 'sslMode', 'ssl']) {
+        const val = body[key];
+        if (typeof val === 'string' && val.trim() !== '') {
+            out[key] = val.trim();
+        }
+    }
+    return out;
+}
+
+// ─── Connector Catalog ────────────────────────────────────────────────────────
+
+resourcesRouter.get('/data-sources/catalog', (_req: Request, res: Response) => {
+    return res.json(CONNECTOR_CATALOG);
+});
+
+// ─── List Configured + Unconfigured Catalog Sources ───────────────────────────
 
 resourcesRouter.get('/data-sources', async (req: Request, res: Response) => {
     try {
         const { data, error } = await supabaseAdmin
             .from('data_source_configs')
-            .select('id, name, source_type, status, record_count, last_sync_at, error_message, metadata')
+            .select(SAFE_SELECT_COLS)
             .eq('organization_id', req.organizationId!)
             .order('created_at', { ascending: false });
 
@@ -66,81 +129,244 @@ resourcesRouter.get('/data-sources', async (req: Request, res: Response) => {
             return res.status(500).json({ error: error.message });
         }
 
-        if (data && data.length > 0) {
-            return res.json(data.map(row => ({
-                id: row.id,
-                name: row.name,
-                type: row.source_type,
-                records: String(row.record_count ?? 0),
-                status: row.error_message ? 'Error' : (row.status === 'connected' ? 'Connected' : 'Disconnected'),
-                health: row.error_message ? 0 : (row.status === 'connected' ? 100 : 0),
-                lastSync: row.last_sync_at ? new Date(row.last_sync_at).toISOString() : 'Never',
-                region: (row.metadata as Record<string, unknown>)?.region || 'Custom',
-                configured: true,
-            })));
-        }
+        const configuredRows = (data ?? []).map(formatConfiguredRow);
+        const configuredTypes = new Set(configuredRows.map(r => r.sourceType));
 
-        // Honest unconfigured catalog — zero fake "Connected" or fake record counts
-        return res.json(CONNECTOR_CATALOG.map(c => ({
-            name: c.name,
-            type: c.type,
-            records: '0',
-            status: 'Disconnected',
-            health: 0,
-            lastSync: 'Not configured',
-            region: c.region,
-            configured: false,
-        })));
+        const unconfiguredCatalog = CONNECTOR_CATALOG
+            .filter(c => c.type !== 'postgres' && !configuredTypes.has(c.type))
+            .map(c => ({
+                name: c.name,
+                type: c.category,
+                sourceType: c.type,
+                protocol: c.protocol,
+                sdkOrApi: c.sdkOrApi,
+                records: '0',
+                status: 'Not Configured',
+                health: 0,
+                lastSync: 'Not configured',
+                region: 'Unconfigured',
+                configured: false,
+            }));
+
+        return res.json([...configuredRows, ...unconfiguredCatalog]);
     } catch (err: any) {
-        return res.status(500).json({ error: err.message });
+        return res.status(500).json({ error: sanitizeErrorMessage(err) });
     }
 });
 
+// ─── Save Connector Configuration (Encrypted Credentials + Optional Live Test) ─
+
 resourcesRouter.post('/data-sources', async (req: Request, res: Response) => {
     try {
-        const { name, type, region, status } = req.body as {
-            name?: string;
-            type?: string;
-            region?: string;
-            status?: string;
-        };
-        if (!name?.trim() || !type?.trim()) {
-            return res.status(400).json({ error: 'name and type are required' });
+        const body = (req.body ?? {}) as Record<string, unknown>;
+        const rawName = String(body.name || '').trim();
+        const rawType = String(body.sourceType || body.type || rawName).trim();
+        const region = String(body.region || 'Custom').trim();
+        const testOnSave = body.testOnSave !== false;
+
+        if (!rawName || !rawType) {
+            return res.status(400).json({ error: 'name and sourceType/type are required' });
         }
 
-        const safeStatus = status === 'connected' || status === 'Connected' ? 'connected' : 'disconnected';
+        const normalizedType = normalizeConnectorType(rawType) || normalizeConnectorType(rawName);
+        if (!normalizedType) {
+            return res.status(400).json({
+                error: `Unsupported connector type '${rawType}'. Supported: ${CONNECTOR_CATALOG.map(c => c.type).join(', ')}`,
+            });
+        }
+
+        const host = typeof body.host === 'string' ? body.host.trim() || null : null;
+        const port = body.port !== undefined && body.port !== null && String(body.port).trim() !== ''
+            ? Number(body.port)
+            : null;
+        if (port !== null && (!Number.isInteger(port) || port < 1 || port > 65535)) {
+            return res.status(400).json({ error: 'port must be an integer between 1 and 65535' });
+        }
+
+        const databaseName = typeof body.databaseName === 'string' ? body.databaseName.trim() || null : null;
+        const schemaName = typeof body.schemaName === 'string' ? body.schemaName.trim() || null : null;
+        const warehouse = typeof body.warehouse === 'string' ? body.warehouse.trim() || null : null;
+        const username = typeof body.username === 'string' ? body.username.trim() || null : null;
+        const credentials = buildInputCredentials(body);
+
+        const encryptedCredentials = Object.keys(credentials).length > 0
+            ? encryptCredentials(credentials)
+            : {};
+
+        let initialStatus = 'disconnected';
+        let errorMessage: string | null = null;
+        let lastSyncAt: string | null = null;
+        let recordCount = 0;
+        let testResult = null;
+
+        if (testOnSave) {
+            const cfg: ResolvedConnectorConfig = {
+                organizationId: req.organizationId!,
+                name: rawName,
+                type: normalizedType,
+                host: host ?? undefined,
+                port: port ?? undefined,
+                databaseName: databaseName ?? undefined,
+                schemaName: schemaName ?? undefined,
+                warehouse: warehouse ?? undefined,
+                username: username ?? undefined,
+                credentials,
+                metadata: { region },
+            };
+            testResult = await testConnectorConnection(cfg);
+            if (testResult.connected) {
+                initialStatus = 'connected';
+                lastSyncAt = new Date().toISOString();
+                recordCount = testResult.recordCount ?? 0;
+            } else if (testResult.status === 'Not Configured') {
+                initialStatus = 'not_configured';
+                errorMessage = testResult.error ?? 'Missing required connector configuration';
+            } else {
+                initialStatus = 'error';
+                errorMessage = testResult.error ?? testResult.status;
+            }
+        }
+
         const { data, error } = await supabaseAdmin
             .from('data_source_configs')
             .insert({
                 organization_id: req.organizationId!,
-                name: name.trim(),
-                source_type: type.trim(),
-                status: safeStatus,
-                record_count: 0,
-                metadata: { region: (region || 'Custom').trim() },
+                name: rawName,
+                source_type: normalizedType,
+                status: initialStatus,
+                host,
+                port,
+                database_name: databaseName,
+                schema_name: schemaName,
+                warehouse,
+                username,
+                encrypted_credentials: encryptedCredentials,
+                last_sync_at: lastSyncAt,
+                record_count: recordCount,
+                error_message: errorMessage,
+                metadata: { region },
+                created_by: req.userId!,
             })
-            .select('id, name, source_type, status, record_count, last_sync_at, error_message, metadata')
+            .select(SAFE_SELECT_COLS)
             .single();
 
         if (error || !data) {
-            return res.status(500).json({ error: error?.message || 'Failed to save data source' });
+            return res.status(500).json({ error: error?.message || 'Failed to save data source configuration' });
         }
 
         return res.status(201).json({
-            id: data.id,
-            name: data.name,
-            type: data.source_type,
-            records: String(data.record_count ?? 0),
-            status: data.status === 'connected' ? 'Connected' : 'Disconnected',
-            health: data.status === 'connected' ? 100 : 0,
-            lastSync: data.last_sync_at ? new Date(data.last_sync_at).toISOString() : 'Never',
-            region: (data.metadata as Record<string, unknown>)?.region || 'Custom',
-            configured: true,
+            ...formatConfiguredRow(data),
+            testResult,
         });
     } catch (err: any) {
-        return res.status(500).json({ error: err.message });
+        return res.status(500).json({ error: sanitizeErrorMessage(err) });
     }
 });
+
+// ─── Test Existing Connector Live ─────────────────────────────────────────────
+
+resourcesRouter.post('/data-sources/:id/test', async (req: Request, res: Response) => {
+    try {
+        const { data: row, error } = await supabaseAdmin
+            .from('data_source_configs')
+            .select('*')
+            .eq('id', req.params.id)
+            .eq('organization_id', req.organizationId!)
+            .maybeSingle();
+
+        if (error) return res.status(500).json({ error: error.message });
+        if (!row) return res.status(404).json({ error: 'Data source configuration not found' });
+
+        const resolved = rowToResolvedConfig(row);
+        if (!resolved) {
+            return res.status(400).json({ error: `Unsupported connector type '${row.source_type}'` });
+        }
+
+        const result = await testConnectorConnection(resolved);
+
+        const nextStatus = result.connected
+            ? 'connected'
+            : result.status === 'Not Configured'
+                ? 'not_configured'
+                : 'error';
+
+        await supabaseAdmin
+            .from('data_source_configs')
+            .update({
+                status: nextStatus,
+                last_sync_at: result.connected ? new Date().toISOString() : row.last_sync_at,
+                record_count: result.recordCount ?? row.record_count ?? 0,
+                error_message: result.connected ? null : (result.error ?? result.status),
+                updated_at: new Date().toISOString(),
+            })
+            .eq('id', row.id)
+            .eq('organization_id', req.organizationId!);
+
+        return res.json(result);
+    } catch (err: any) {
+        return res.status(500).json({ error: sanitizeErrorMessage(err) });
+    }
+});
+
+// ─── Execute Real Read-Only Query Against Configured Connector ────────────────
+
+resourcesRouter.post('/data-sources/:id/query', async (req: Request, res: Response) => {
+    try {
+        const { query, purpose } = (req.body ?? {}) as { query?: string; purpose?: string };
+        if (purpose === 'ai') {
+            const allowed = await isConsentGranted(req.organizationId!, req.userId!, 'enterprise_connectors');
+            if (!allowed) {
+                return res.status(403).json({
+                    error: 'Consent denied: enterprise_connectors sharing is disabled for AI processing.',
+                });
+            }
+        }
+        const { data: row, error } = await supabaseAdmin
+            .from('data_source_configs')
+            .select('*')
+            .eq('id', req.params.id)
+            .eq('organization_id', req.organizationId!)
+            .maybeSingle();
+
+        if (error) return res.status(500).json({ error: error.message });
+        if (!row) return res.status(404).json({ error: 'Data source configuration not found' });
+
+        const resolved = rowToResolvedConfig(row);
+        if (!resolved) {
+            return res.status(400).json({ error: `Unsupported connector type '${row.source_type}'` });
+        }
+
+        const result = await executeConnectorQuery(resolved, query ?? '');
+
+        await supabaseAdmin
+            .from('data_source_configs')
+            .update({
+                status: result.connected ? 'connected' : (result.status === 'Not Configured' ? 'not_configured' : 'error'),
+                last_sync_at: result.retrieved ? new Date().toISOString() : row.last_sync_at,
+                record_count: result.retrieved ? result.rowCount : (row.record_count ?? 0),
+                error_message: result.retrieved ? null : (result.error ?? result.status),
+                updated_at: new Date().toISOString(),
+            })
+            .eq('id', row.id)
+            .eq('organization_id', req.organizationId!);
+
+        const httpStatus = result.retrieved
+            ? 200
+            : result.status === 'Not Configured'
+                ? 422
+                : result.status === 'Authentication Failed'
+                    ? 401
+                    : result.status === 'Query Failed'
+                        ? 400
+                        : 502;
+
+        return res.status(httpStatus).json(result);
+    } catch (err: any) {
+        return res.status(500).json({ error: sanitizeErrorMessage(err) });
+    }
+});
+
+// ─── Delete Configured Source ─────────────────────────────────────────────────
 
 resourcesRouter.delete('/data-sources/:id', async (req: Request, res: Response) => {
     try {
@@ -155,7 +381,7 @@ resourcesRouter.delete('/data-sources/:id', async (req: Request, res: Response) 
         if (!data || data.length === 0) return res.status(404).json({ error: 'Data source not found' });
         return res.json({ deleted: true, id: req.params.id });
     } catch (err: any) {
-        return res.status(500).json({ error: err.message });
+        return res.status(500).json({ error: sanitizeErrorMessage(err) });
     }
 });
 

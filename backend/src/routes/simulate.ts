@@ -6,7 +6,6 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { Router, type Request, type Response } from 'express';
-import { parallelSearch } from '../engines/deepResearch/searchClient.js';
 import { runBloombergAgent } from '../agents/bloombergAgent.js';
 import { runBlackRockAgent } from '../agents/blackrockAgent.js';
 import { runVanguardAgent } from '../agents/vanguardAgent.js';
@@ -19,12 +18,109 @@ import {
     getOrganizationPlan,
     logAgentActivity,
 } from '../services/userContext.js';
+import { isConsentGranted } from '../services/consentService.js';
 import {
     defaultEntitlementService,
     FreeLimitReachedError,
 } from '../services/simulationEntitlementService.js';
+import { computeMorningSimulationMetrics } from '../utils/math.js';
+import {
+    runMorningUncertaintySimulation,
+    type MorningUncertaintyAnalysis,
+} from '../engines/monteCarloEngine.js';
+import {
+    verifyMorningSimulation,
+    type CriticVerificationReport,
+} from '../services/criticVerifier.js';
+import { type EvidenceProvenanceRecord } from '../utils/provenance.js';
+import {
+    evaluateBacktestSuite,
+    type BacktestCalibrationReport,
+    type BacktestObservationInput,
+} from '../utils/backtesting.js';
+import {
+    type FinancialCompanySnapshot,
+    type FinancialProviderName,
+} from '../services/financialData/index.js';
+import {
+    DocumentAuditLogger,
+    OpenAICompatibleEmbeddingProvider,
+    SemanticRetrievalService,
+    SupabaseDocumentAuditSink,
+    SupabasePgvectorStore,
+} from '../services/documentIngestion/index.js';
+import {
+    EvidenceOrchestrator,
+    annotateGroundedClaims,
+    buildVerifiableSourcesFromBundle,
+    type EvidenceBundleSummary,
+    type EvidenceCitation,
+    type EvidenceConflict,
+    type GroundedClaimAnnotation,
+    type MissingEvidenceNotice,
+} from '../services/evidenceGrounding/index.js';
+import {
+    SupabaseMarketIntelligenceStore,
+    scoreEventAgainstBusinessDna,
+} from '../services/marketIntelligence/index.js';
 
 export const simulateRouter = Router();
+
+function createDefaultEvidenceOrchestrator(
+    persistedDna?: {
+        companyName?: string;
+        industry?: string;
+        companyDescription?: string;
+        goals?: string[];
+    } | null
+): EvidenceOrchestrator {
+    const retrievalService = new SemanticRetrievalService({
+        vectorStore: new SupabasePgvectorStore(),
+        embeddingProvider: new OpenAICompatibleEmbeddingProvider(),
+        auditLogger: new DocumentAuditLogger(new SupabaseDocumentAuditSink()),
+    });
+    const marketStore = new SupabaseMarketIntelligenceStore();
+    return new EvidenceOrchestrator({
+        retrievalService,
+        marketIntelligenceFn: async ({ organizationId, industry, companyName }) => {
+            const [events, weakSignals] = await Promise.all([
+                marketStore.listEvents(organizationId, 15).catch(() => []),
+                marketStore.listWeakSignals(organizationId).catch(() => []),
+            ]);
+            const dnaProfile = {
+                companyName: persistedDna?.companyName || companyName || 'Enterprise Workspace',
+                industry: persistedDna?.industry || industry || 'Technology',
+                companyDescription: persistedDna?.companyDescription,
+                goals: persistedDna?.goals,
+            };
+            const scoredEvents = events
+                .map((ev) => ({
+                    id: ev.id,
+                    title: ev.canonicalTitle,
+                    summary: ev.summary,
+                    category: ev.category,
+                    eventDate: ev.eventDate,
+                    sourceUrl: ev.sourceCitations[0]?.url ?? null,
+                    relevanceScore: scoreEventAgainstBusinessDna(ev, dnaProfile).relevanceScore,
+                }))
+                .sort((a, b) => b.relevanceScore - a.relevanceScore)
+                .slice(0, 5);
+            return {
+                events: scoredEvents,
+                weakSignals: weakSignals.slice(0, 3).map((sig) => ({
+                    id: sig.id,
+                    entity: sig.entity,
+                    signalType: sig.signalType,
+                    title: sig.title,
+                    evidence: sig.evidence,
+                    sourceUrl: sig.sourceUrl,
+                    detectedAt: sig.detectedAt,
+                    relevanceScore: sig.relevance,
+                })),
+            };
+        },
+    });
+}
 
 interface UserParams {
     industry: string;
@@ -69,6 +165,16 @@ interface SimulationResponse {
     ecosystem_output: EcosystemOutput;
     company_name: string;
     generated_at: string;
+    uncertainty_analysis?: MorningUncertaintyAnalysis;
+    verification_report?: CriticVerificationReport;
+    provenance_records?: EvidenceProvenanceRecord[];
+    calibration_report?: BacktestCalibrationReport;
+    financial_data?: FinancialCompanySnapshot;
+    evidence_summary?: EvidenceBundleSummary;
+    evidence_citations?: EvidenceCitation[];
+    evidence_conflicts?: EvidenceConflict[];
+    missing_evidence?: MissingEvidenceNotice[];
+    claim_grounding?: GroundedClaimAnnotation[];
 }
 
 // POST /api/sessions/simulate-morning
@@ -78,7 +184,8 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
     const userEmail = req.userEmail || 'unknown@qsimutron.com';
 
     const rawBodyParams = (req.body as { userParams?: Partial<UserParams> })?.userParams ?? {};
-    const persistedDNA = await loadActiveBusinessDNA(userId).catch(() => null);
+    const dnaConsent = await isConsentGranted(organizationId, userId, 'business_dna');
+    const persistedDNA = dnaConsent ? await loadActiveBusinessDNA(userId).catch(() => null) : null;
     const mergedParams = dnaToUserParams(persistedDNA, rawBodyParams as Record<string, string>);
 
     const userParams: UserParams = {
@@ -122,49 +229,180 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
                 message: limitErr.message,
             });
         }
+        console.error('[Entitlement] simulate-morning entitlement check failed:', limitErr);
         return res.status(500).json({ error: 'Failed to verify simulation entitlement' });
     }
 
     try {
-        const companyTag = userParams.companyName ? `${userParams.companyName} ` : '';
-        const searchQueries = [
-            `${companyTag}${userParams.industry} market news competitor moves ${userParams.geography}`,
-            `${userParams.primaryThreat} ${userParams.industry} industry impact`,
-            `${companyTag || userParams.competitor + ' '}strategy news funding suppliers ${userParams.industry}`,
-        ];
+        const body = (req.body ?? {}) as {
+            symbol?: unknown;
+            financialProvider?: unknown;
+            useCustomerDocuments?: unknown;
+            documentQuery?: unknown;
+            documentIds?: unknown;
+            maxEvidenceChars?: unknown;
+            userParams?: { symbol?: unknown };
+        };
+        const requestedSymbol = body.symbol ?? body.userParams?.symbol;
+        const rawProvider = body.financialProvider;
+        const financialProvider: FinancialProviderName | 'auto' =
+            rawProvider === 'finnhub' || rawProvider === 'alpha_vantage' ? rawProvider : 'auto';
 
-        let publicDataContext = '';
-        if (config.perplexityApiKey) {
-            try {
-                const searchResults = await parallelSearch(searchQueries, `${userParams.industry} market intelligence`);
-                publicDataContext = searchResults
-                    .filter(r => !r.error && r.content)
-                    .map(r => `[${r.query}]\n${r.content}`)
-                    .join('\n\n---\n\n');
-            } catch (searchErr: any) {
-                console.warn('[Simulate] Search failed, proceeding with LLM synthesis only:', searchErr.message);
-            }
-        }
+        const orchestrator = createDefaultEvidenceOrchestrator(persistedDNA);
+        const { bundle: evidenceBundle, financialSnapshot: financial_data } =
+            await orchestrator.gatherEvidence({
+                tenant: {
+                    organizationId,
+                    userId,
+                    role: req.userRole ?? 'user',
+                },
+                industry: userParams.industry,
+                companyName: userParams.companyName,
+                competitor: userParams.competitor,
+                geography: userParams.geography,
+                primaryThreat: userParams.primaryThreat,
+                symbol: typeof requestedSymbol === 'string' ? requestedSymbol : undefined,
+                financialProvider,
+                useCustomerDocuments: body.useCustomerDocuments !== false,
+                documentQuery: typeof body.documentQuery === 'string' ? body.documentQuery : undefined,
+                documentIds: Array.isArray(body.documentIds)
+                    ? body.documentIds.filter((d): d is string => typeof d === 'string')
+                    : undefined,
+                maxContextChars:
+                    typeof body.maxEvidenceChars === 'number' ? body.maxEvidenceChars : undefined,
+            });
+
+        const provenance_records = evidenceBundle.provenanceRecords;
+        const publicDataContext = evidenceBundle.groundedPromptContext;
 
         const bloombergOutput = await runBloombergAgent(publicDataContext, mergedParams);
         const blackrockOutput = await runBlackRockAgent(publicDataContext, bloombergOutput, mergedParams);
         const vanguardOutput = await runVanguardAgent(bloombergOutput, blackrockOutput, mergedParams);
         const ecosystemOutput = await runEcosystemAgent(publicDataContext, mergedParams);
 
-        const competitor_threat = Math.min(100, Math.round(
-            (bloombergOutput.market_velocity * 0.5) + (blackrockOutput.rpn * 0.5)
-        ));
-        const volatility_index = Math.min(100, Math.round(
-            bloombergOutput.market_velocity * 0.7 + (100 - vanguardOutput.stability_score) * 0.3
-        ));
-        const market_score = Math.max(0, Math.min(100, Math.round(
-            ((100 - blackrockOutput.rpn) * 0.4) +
-            (vanguardOutput.stability_score * 0.4) +
-            ((100 - bloombergOutput.market_velocity) * 0.2)
-        )));
+        const {
+            competitorThreat: competitor_threat,
+            volatilityIndex: volatility_index,
+            marketScore: market_score,
+        } = computeMorningSimulationMetrics({
+            marketVelocity: bloombergOutput.market_velocity,
+            rpn: blackrockOutput.rpn,
+            stabilityScore: vanguardOutput.stability_score,
+        });
+
+        const uncertainty_analysis: MorningUncertaintyAnalysis = req.body?.uncertainty
+            ? runMorningUncertaintySimulation({
+                  baseline: {
+                      marketVelocity: bloombergOutput.market_velocity,
+                      rpn: blackrockOutput.rpn,
+                      stabilityScore: vanguardOutput.stability_score,
+                  },
+                  distributions: req.body.uncertainty.distributions,
+                  iterations: req.body.uncertainty.iterations,
+                  seed: req.body.uncertainty.seed,
+                  confidenceLevel: req.body.uncertainty.confidenceLevel,
+              })
+            : runMorningUncertaintySimulation(null);
+
+        let verification_report: CriticVerificationReport;
+        try {
+            verification_report = verifyMorningSimulation({
+                bloomberg: bloombergOutput,
+                blackrock: blackrockOutput,
+                vanguard: vanguardOutput,
+                composites: {
+                    competitor_threat,
+                    volatility_index,
+                    market_score,
+                },
+                sources: buildVerifiableSourcesFromBundle(evidenceBundle),
+            });
+            for (const conflict of evidenceBundle.conflicts) {
+                verification_report.limitations.push(`Unresolved evidence conflict: ${conflict.description}`);
+            }
+            for (const gap of evidenceBundle.missingEvidence) {
+                verification_report.limitations.push(`Missing evidence (${gap.sourceClass}): ${gap.reason}`);
+            }
+        } catch (verifyErr: any) {
+            verification_report = {
+                available: false,
+                verifiedAt: new Date().toISOString(),
+                summary: {
+                    totalClaims: 0,
+                    verifiedCount: 0,
+                    partiallyVerifiedCount: 0,
+                    unsupportedCount: 0,
+                    contradictoryCount: 0,
+                    unverifiableCount: 0,
+                },
+                results: [],
+                crossAgentContradictions: [],
+                limitations: [`Critic verification unavailable: ${verifyErr?.message || 'unknown error'}`],
+            };
+        }
 
         const companyName = userParams.companyName || `${userParams.industry} Co.`;
         const generatedAt = new Date().toISOString();
+
+        let calibration_report: BacktestCalibrationReport | undefined;
+        const rawBacktestObs = (req.body as { backtestObservations?: unknown })?.backtestObservations;
+        if (Array.isArray(rawBacktestObs)) {
+            try {
+                calibration_report = evaluateBacktestSuite(
+                    rawBacktestObs as BacktestObservationInput[],
+                    {
+                        evaluatedAt: generatedAt,
+                        observationOrigin: 'caller_supplied',
+                    }
+                );
+            } catch (calErr: any) {
+                calibration_report = {
+                    available: false,
+                    calibrationStatus: 'UNAVAILABLE',
+                    observationOrigin: 'caller_supplied',
+                    minRequiredSamples: 3,
+                    totalObservations: rawBacktestObs.length,
+                    evaluatedCount: 0,
+                    excludedCount: rawBacktestObs.length,
+                    evaluatedAt: generatedAt,
+                    metricKey: null,
+                    unit: null,
+                    scope: null,
+                    metrics: {
+                        sampleSize: 0,
+                        mae: null,
+                        mse: null,
+                        rmse: null,
+                        meanSignedError: null,
+                        mape: null,
+                        zeroDenominatorCount: 0,
+                        unit: null,
+                        isConfidenceScore: false,
+                        formulas: {
+                            mae: '(1 / n) * sum(|forecast_i - actual_i|)',
+                            mse: '(1 / n) * sum((forecast_i - actual_i)^2)',
+                            rmse: 'sqrt(MSE)',
+                            meanSignedError: '(1 / n) * sum(forecast_i - actual_i)',
+                            mape: '(100 / k) * sum(|forecast_i - actual_i| / |actual_i|) for actual_i != 0',
+                        },
+                    },
+                    evaluations: [],
+                    limitations: [`Backtest calibration unavailable: ${calErr?.message || 'unknown error'}`],
+                };
+            }
+        }
+
+        const claim_grounding = annotateGroundedClaims({
+            bloomberg: bloombergOutput,
+            blackrock: blackrockOutput,
+            vanguard: vanguardOutput,
+            composites: {
+                competitor_threat,
+                volatility_index,
+                market_score,
+            },
+            bundle: evidenceBundle,
+        });
 
         const response: SimulationResponse = {
             is_simulated: true,
@@ -172,6 +410,16 @@ simulateRouter.post('/simulate-morning', async (req: Request, res: Response) => 
             market_score,
             competitor_threat,
             volatility_index,
+            uncertainty_analysis,
+            verification_report,
+            provenance_records,
+            evidence_summary: evidenceBundle.summary,
+            evidence_citations: evidenceBundle.citations,
+            evidence_conflicts: evidenceBundle.conflicts,
+            missing_evidence: evidenceBundle.missingEvidence,
+            claim_grounding,
+            ...(calibration_report ? { calibration_report } : {}),
+            ...(financial_data ? { financial_data } : {}),
             bloomberg_output: {
                 headline: bloombergOutput.headline,
                 threats: bloombergOutput.threats,

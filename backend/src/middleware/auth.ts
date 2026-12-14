@@ -161,13 +161,17 @@ async function ensureUserProfileAndOrg(
  * Rejects any forged, expired, or non-user tokens (including service_role bypass attempts).
  */
 export async function verifyBearerToken(token: string): Promise<VerifiedUserContext> {
-    if (!token || token.length < 20) {
+    if (!token) {
         throw new Error('Missing or malformed bearer token');
     }
 
     // Explicitly reject service_role token being presented as a user bearer token
     if (config.supabaseServiceKey && token === config.supabaseServiceKey) {
         throw new Error('Service key is not permitted as a user session token');
+    }
+
+    if (token.length < 20) {
+        throw new Error('Missing or malformed bearer token');
     }
 
     const { data, error } = await supabaseAdmin.auth.getUser(token);

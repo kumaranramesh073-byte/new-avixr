@@ -19,6 +19,7 @@ import {
     logAgentActivity,
     saveAgentOutput,
 } from '../services/userContext.js';
+import { isConsentGranted } from '../services/consentService.js';
 import {
     defaultEntitlementService,
     FreeLimitReachedError,
@@ -70,6 +71,7 @@ sessionsRouter.post('/', async (req: Request, res: Response) => {
                 message: limitErr.message,
             });
         }
+        console.error('[Entitlement] POST /api/sessions entitlement check failed:', limitErr);
         return res.status(500).json({ error: 'Failed to verify simulation entitlement' });
     }
 
@@ -87,17 +89,19 @@ sessionsRouter.post('/', async (req: Request, res: Response) => {
     // ── Intent Engine → Orchestrator Pipeline ──
     (async () => {
         try {
-            const dna = await loadActiveBusinessDNA(userId).catch(() => null);
+            const dnaConsent = await isConsentGranted(organizationId, userId, 'business_dna');
+            const dna = dnaConsent ? await loadActiveBusinessDNA(userId).catch(() => null) : null;
             const dnaCtx = formatDnaSummary(dna);
             const enrichedQuery = dnaCtx ? `${query.trim()}\n[Business DNA Context: ${dnaCtx}]` : query.trim();
 
             const intent = await classifyIntent(enrichedQuery);
-            const plan = await generateOrchestrationPlan(enrichedQuery);
+            const plan = await generateOrchestrationPlan(enrichedQuery, organizationId);
 
             plan.steps = plan.steps.map((s, i) => ({
                 ...s,
                 id: uuidv4(),
                 stepOrder: i,
+                organizationId,
             }));
 
             await db.updateSessionPlan(sessionId, plan);
@@ -213,6 +217,7 @@ sessionsRouter.post('/:id/execute', async (req: Request, res: Response) => {
                 message: limitErr.message,
             });
         }
+        console.error('[Entitlement] POST /api/sessions entitlement check failed:', limitErr);
         return res.status(500).json({ error: 'Failed to verify simulation entitlement' });
     }
 
@@ -220,7 +225,8 @@ sessionsRouter.post('/:id/execute', async (req: Request, res: Response) => {
     res.json({ message: 'Execution started', sessionId: session.id });
 
     (async () => {
-        const dna = await loadActiveBusinessDNA(userId).catch(() => null);
+        const dnaConsent = await isConsentGranted(organizationId, userId, 'business_dna');
+        const dna = dnaConsent ? await loadActiveBusinessDNA(userId).catch(() => null) : null;
         const dnaCtx = formatDnaSummary(dna);
         const agentQuery = dnaCtx ? `${session.query}\n[Business DNA: ${dnaCtx}]` : session.query;
 
@@ -228,7 +234,7 @@ sessionsRouter.post('/:id/execute', async (req: Request, res: Response) => {
         const agentsUsed: string[] = [];
 
         for (let i = 0; i < steps.length; i++) {
-            const step = steps[i];
+            const step = { ...steps[i], organizationId };
             const stepId = step.id || uuidv4();
             const stepStart = Date.now();
 
@@ -427,19 +433,17 @@ sessionsRouter.post('/:id/execute', async (req: Request, res: Response) => {
 
 sessionsRouter.patch('/:id', async (req: Request, res: Response) => {
     try {
-        const { query, agentMode, status } = req.body as {
+        const { query, agentMode } = req.body as {
             query?: string;
             agentMode?: string;
-            status?: 'planning' | 'ready' | 'executing' | 'done' | 'error';
         };
-        if (query === undefined && agentMode === undefined && status === undefined) {
-            return res.status(400).json({ error: 'Provide at least one field to update (query, agentMode, status)' });
+        if (query === undefined && agentMode === undefined) {
+            return res.status(400).json({ error: 'Provide at least one editable field to update (query, agentMode)' });
         }
 
         const updated = await db.updateSession(req.params.id, req.userId!, req.organizationId!, {
             query,
             agentMode,
-            status,
         });
         if (!updated) return res.status(404).json({ error: 'Session not found' });
         return res.json(updated);

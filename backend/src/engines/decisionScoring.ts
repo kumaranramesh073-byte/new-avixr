@@ -5,6 +5,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { callClaude, parseJSON } from '../groq.js';
+import { clampRange, computeDecisionComposite, roundTo } from '../utils/math.js';
 
 export interface ScoreDimension {
     score: number;      // 0-100
@@ -96,50 +97,26 @@ Provide exactly 3 strategic recommendations mapped to the specific user query.`,
         500
     );
 
+    let parsed: DecisionScore;
     try {
-        return JSON.parse(raw.replace(/```json|```/g, '').trim()) as DecisionScore;
+        parsed = JSON.parse(raw.replace(/```json|```/g, '').trim()) as DecisionScore;
     } catch {
-        return {
-            confidence: { score: 65, rationale: 'Moderate data coverage' },
-            impact: { score: 70, rationale: 'Significant operational relevance' },
-            urgency: { score: 50, rationale: 'Standard timeline' },
-            feasibility: { score: 75, rationale: 'Within current capabilities' },
-            compositeScore: 66,
-            recommendation: 'Proceed with planning phase before full execution.',
-            executiveSummary: 'Analysis complete. Recommend structured review before implementation.',
-            rank: 'PLAN_AND_EXECUTE',
-            strategies: [
-                {
-                    id: '1',
-                    type: 'PRIMARY STRATEGY',
-                    title: 'Diversify sourcing channels immediately',
-                    description: 'Establish new supplier relationships to reduce dependency and mitigate supply chain risks.',
-                    metricLabel: 'Risk reduction:',
-                    metricValue: '30%',
-                    timeline: '6 months',
-                    status: 'RECOMMENDED'
-                },
-                {
-                    id: '2',
-                    type: 'ALTERNATIVE STRATEGY',
-                    title: 'Invest in vertical integration',
-                    description: 'Develop in-house capabilities to create a circular supply chain and reduce raw material dependency.',
-                    metricLabel: 'Dependency reduction:',
-                    metricValue: '30%',
-                    timeline: '18 months',
-                    status: 'HIGH IMPACT'
-                },
-                {
-                    id: '3',
-                    type: 'MARKET STRATEGY',
-                    title: 'Enter emerging markets',
-                    description: 'Capitalize on emerging market opportunity with government subsidies and low competition.',
-                    timeline: '12 months',
-                    metricLabel: 'ROI:',
-                    metricValue: '25%',
-                    status: 'OPPORTUNITY'
-                }
-            ]
-        };
+        throw new Error('DecisionScoring Engine returned invalid or unparseable JSON response');
     }
+
+    parsed.confidence.score = clampRange(roundTo(parsed.confidence?.score as number, 0), 0, 100, 'confidence.score');
+    parsed.impact.score = clampRange(roundTo(parsed.impact?.score as number, 0), 0, 100, 'impact.score');
+    parsed.urgency.score = clampRange(roundTo(parsed.urgency?.score as number, 0), 0, 100, 'urgency.score');
+    parsed.feasibility.score = clampRange(roundTo(parsed.feasibility?.score as number, 0), 0, 100, 'feasibility.score');
+
+    const { compositeScore, rank } = computeDecisionComposite({
+        confidence: parsed.confidence.score,
+        impact: parsed.impact.score,
+        urgency: parsed.urgency.score,
+        feasibility: parsed.feasibility.score,
+    });
+    parsed.compositeScore = compositeScore;
+    parsed.rank = rank;
+
+    return parsed;
 }

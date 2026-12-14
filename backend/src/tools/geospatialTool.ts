@@ -1,6 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   Enterprise GenAI Platform — Geospatial Tool
-   Invokes the Data Fabric to get location data, then formats it as MapContentData.
+   Q-Simutron — Geospatial Tool (Real Retrieved Data Only)
+   Maps real geospatial coordinates returned from a live configured connector.
+   Never invents US coordinates or Site-Alpha placeholders.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { fetchFromDataFabric, type DataSourceType } from '../dataFabric/index.js';
@@ -9,29 +10,40 @@ import type { MapContentData } from '../types.js';
 
 export async function generateMap(
     query: string,
-    source: DataSourceType
+    source: DataSourceType,
+    organizationId?: string
 ): Promise<MapContentData> {
     console.log(`[Tool] GeospatialTool triggered via ${source}`);
 
-    const rawData = await fetchFromDataFabric(source, query, "Extract geospatial coordinates and risk profiles.");
+    const rawData = await fetchFromDataFabric(source, query, organizationId);
+
+    if (!rawData.retrieved || rawData.rows.length === 0) {
+        return {
+            summary: rawData.summary || `No verified geospatial data retrieved from ${rawData.source} (${rawData.status}).`,
+            locations: [],
+        };
+    }
 
     const rawMap = await callClaude(
-        `You are a geospatial generator for the Qsimutron platform.
-Given this raw data, generate a MapContentData JSON object.
+        `You are a strict geospatial data formatter for Q-Simutron.
+Extract ONLY real coordinates and sites explicitly present in the retrieved rows below.
+CRITICAL RULES:
+- NEVER invent latitude/longitude coordinates or site names not present in the retrieved rows.
+- If no lat/lng fields exist in the retrieved rows, return {"summary":"Retrieved rows contain no geospatial coordinates.","locations":[]}.
 Return ONLY valid JSON (no markdown):
-{"summary":"1-sentence geospatial finding.","locations":[{"name":"Site","lat":40.7,"lng":-96.7,"info":"Details","risk":"high|medium|low"}]}
-Raw Data: ${JSON.stringify(rawData)}
+{"summary":"1-sentence geospatial summary.","locations":[{"name":"Site","lat":0,"lng":0,"info":"Details","risk":"high|medium|low"}]}
+Retrieved Rows (${rawData.rowCount} from ${rawData.source}): ${JSON.stringify(rawData.rows.slice(0, 30))}
 Original Query: ${query}`,
-        `Format as MapContentData. Give 3-5 realistic US lat/lng locations. risk must be high, medium, or low.`,
+        'Map only verified coordinates from the retrieved rows.',
         600
     );
 
     try {
-        return JSON.parse(rawMap.replace(/```json|```/g, '').trim());
+        return JSON.parse(rawMap.replace(/```json|```/g, '').trim()) as MapContentData;
     } catch {
         return {
-            summary: 'Locations identified.',
-            locations: [{ name: 'Site-Alpha', lat: 40.8, lng: -96.7, info: 'Asset health warning', risk: 'high' }],
+            summary: `Retrieved ${rawData.rowCount} row(s) from ${rawData.source}, with no mappable geospatial coordinates.`,
+            locations: [],
         };
     }
 }

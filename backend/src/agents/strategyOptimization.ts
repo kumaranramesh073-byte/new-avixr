@@ -6,9 +6,8 @@
 
 import { callClaude } from '../groq.js';
 import { generateTable } from '../tools/tableRetriever.js';
-import { generateTextAnalysis } from '../tools/textRetriever.js';
+import { fetchFromDataFabric, type DataSourceType } from '../dataFabric/index.js';
 import type { OrchestrationStep, ApplicationDataObject } from '../agentTypes.js';
-import type { DataSourceType } from '../dataFabric/index.js';
 
 const AGENT_SYSTEM_PROMPT = `You are STRATEGY OPTIMIZATION AGENT (codename: PARETO-9-MAX) inside the Qsimutron Intelligence platform.
 You produce "Deep Research" strategy optimization reports that are extremely detailed, structured, and long-form (15+ pages).
@@ -39,12 +38,20 @@ export async function executeStrategyOptimization(
     console.log(`[Agent] StrategyOptimization → Executing...`);
 
     let content;
+    const source = (step.dataSource as DataSourceType) || 'unconfigured';
     if (step.type === 'table') {
-        content = await generateTable(query, (step.dataSource as DataSourceType) || 'snowflake');
+        content = await generateTable(query, source, step.organizationId);
     } else {
+        const fetched = source !== 'unconfigured'
+            ? await fetchFromDataFabric(source, query, step.organizationId)
+            : null;
+        const retrievedNote = fetched && fetched.retrieved && fetched.rows.length > 0
+            ? `Verified Retrieved Data (${fetched.source}, ${fetched.rowCount} rows): ${JSON.stringify(fetched.rows.slice(0, 20))}`
+            : `External Data Status: No live external dataset retrieved (${fetched?.summary ?? 'no external connector configured'}). Never fabricate retrieved records or pretend external databases were queried.`;
+
         const text = await callClaude(
-            AGENT_SYSTEM_PROMPT + `\nRaw context: Strategic optimization. Provide a MINIMUM of 15 distinct sections.`,
-            `Enterprise query: "${query}"\nStep objective: "${step.title}"\nExecute deep research and output a comprehensive 15+ page report with all requested sections.`,
+            AGENT_SYSTEM_PROMPT + `\nDATA INTEGRITY RULE: Ground strategy optimization strictly in retrieved records and state clearly when external operational data is unavailable.`,
+            `Enterprise query: "${query}"\nStep objective: "${step.title}"\n${retrievedNote}\nExecute structured strategy optimization analysis.`,
             4000
         );
         content = { summary: text };

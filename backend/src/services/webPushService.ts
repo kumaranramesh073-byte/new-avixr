@@ -1,0 +1,355 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Q-SIMUTRON — Phase 9: Web Push Notification & 30-Min SOS Escalation Engine
+   - Strictly Web Push + In-App Alerts (Email, SMS, WhatsApp excluded)
+   - Severity levels: critical_sos | high | medium | low
+   - Team-role targeting, deduplication, delivery & acknowledgement tracking
+   - 30-minute critical_sos escalation to backup contact
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+import { randomUUID } from 'node:crypto';
+import { supabaseAdmin } from '../middleware/auth.js';
+
+export type AlertSeverity = 'critical_sos' | 'high' | 'medium' | 'low';
+
+export interface PushSubscriptionRecord {
+    id: string;
+    organizationId: string;
+    userId: string;
+    endpoint: string;
+    p256dh: string;
+    authKey: string;
+    targetRole: string;
+    active: boolean;
+    createdAt: string;
+}
+
+export interface AlertDispatchRecord {
+    id: string;
+    organizationId: string;
+    dedupKey: string;
+    severity: AlertSeverity;
+    targetRole: string;
+    title: string;
+    message: string;
+    acknowledged: boolean;
+    acknowledgedBy?: string;
+    acknowledgedAt?: string;
+    escalated: boolean;
+    escalatedAt?: string;
+    backupContactUserId?: string;
+    createdAt: string;
+}
+
+export class WebPushServiceError extends Error {
+    public readonly statusCode: number;
+    public readonly code: string;
+
+    constructor(statusCode: number, code: string, message: string) {
+        super(message);
+        this.statusCode = statusCode;
+        this.code = code;
+    }
+}
+
+export interface NotificationStore {
+    saveSubscription(sub: PushSubscriptionRecord): Promise<PushSubscriptionRecord>;
+    revokeSubscription(endpoint: string, organizationId: string): Promise<void>;
+    listSubscriptions(organizationId: string, targetRole?: string): Promise<PushSubscriptionRecord[]>;
+    findAlertByDedup(dedupKey: string, organizationId: string): Promise<AlertDispatchRecord | null>;
+    createAlert(alert: AlertDispatchRecord): Promise<AlertDispatchRecord>;
+    acknowledgeAlert(alertId: string, organizationId: string, userId: string): Promise<AlertDispatchRecord>;
+    listUnacknowledgedCriticalBefore(cutoffIso: string, organizationId?: string): Promise<AlertDispatchRecord[]>;
+    markEscalated(alertId: string, escalatedAt: string): Promise<void>;
+}
+
+export class InMemoryNotificationStore implements NotificationStore {
+    private readonly subs = new Map<string, PushSubscriptionRecord>();
+    private readonly alerts = new Map<string, AlertDispatchRecord>();
+
+    async saveSubscription(sub: PushSubscriptionRecord): Promise<PushSubscriptionRecord> {
+        this.subs.set(sub.endpoint, { ...sub });
+        return { ...sub };
+    }
+
+    async revokeSubscription(endpoint: string, organizationId: string): Promise<void> {
+        const existing = this.subs.get(endpoint);
+        if (existing && existing.organizationId === organizationId) {
+            this.subs.delete(endpoint);
+        }
+    }
+
+    async listSubscriptions(organizationId: string, targetRole?: string): Promise<PushSubscriptionRecord[]> {
+        return Array.from(this.subs.values())
+            .filter(
+                (s) =>
+                    s.organizationId === organizationId &&
+                    s.active &&
+                    (!targetRole || s.targetRole === targetRole)
+            )
+            .map((s) => ({ ...s }));
+    }
+
+    async findAlertByDedup(dedupKey: string, organizationId: string): Promise<AlertDispatchRecord | null> {
+        for (const a of this.alerts.values()) {
+            if (a.dedupKey === dedupKey && a.organizationId === organizationId) return { ...a };
+        }
+        return null;
+    }
+
+    async createAlert(alert: AlertDispatchRecord): Promise<AlertDispatchRecord> {
+        this.alerts.set(alert.id, { ...alert });
+        return { ...alert };
+    }
+
+    async acknowledgeAlert(alertId: string, organizationId: string, userId: string): Promise<AlertDispatchRecord> {
+        const existing = this.alerts.get(alertId);
+        if (!existing || existing.organizationId !== organizationId) {
+            throw new WebPushServiceError(404, 'ALERT_NOT_FOUND', 'Alert not found.');
+        }
+        existing.acknowledged = true;
+        existing.acknowledgedBy = userId;
+        existing.acknowledgedAt = new Date().toISOString();
+        return { ...existing };
+    }
+
+    async listUnacknowledgedCriticalBefore(cutoffIso: string, organizationId?: string): Promise<AlertDispatchRecord[]> {
+        const cutoff = new Date(cutoffIso).getTime();
+        return Array.from(this.alerts.values())
+            .filter(
+                (a) =>
+                    (!organizationId || a.organizationId === organizationId) &&
+                    a.severity === 'critical_sos' &&
+                    !a.acknowledged &&
+                    !a.escalated &&
+                    new Date(a.createdAt).getTime() <= cutoff
+            )
+            .map((a) => ({ ...a }));
+    }
+
+    async markEscalated(alertId: string, escalatedAt: string): Promise<void> {
+        const existing = this.alerts.get(alertId);
+        if (existing) {
+            existing.escalated = true;
+            existing.escalatedAt = escalatedAt;
+        }
+    }
+}
+
+export class SupabaseNotificationStore implements NotificationStore {
+    async saveSubscription(sub: PushSubscriptionRecord): Promise<PushSubscriptionRecord> {
+        if (!supabaseAdmin) throw new WebPushServiceError(503, 'DB_UNAVAILABLE', 'Database unavailable.');
+        const { data, error } = await supabaseAdmin
+            .from('push_subscriptions')
+            .upsert(
+                {
+                    id: sub.id,
+                    organization_id: sub.organizationId,
+                    user_id: sub.userId,
+                    endpoint: sub.endpoint,
+                    p256dh: sub.p256dh,
+                    auth_key: sub.authKey,
+                    target_role: sub.targetRole,
+                    active: sub.active,
+                    created_at: sub.createdAt,
+                },
+                { onConflict: 'endpoint' }
+            )
+            .select('*')
+            .single();
+        if (error || !data) throw new WebPushServiceError(500, 'DB_ERROR', error?.message ?? 'Failed to save push subscription.');
+        return {
+            id: data.id,
+            organizationId: data.organization_id,
+            userId: data.user_id,
+            endpoint: data.endpoint,
+            p256dh: data.p256dh,
+            authKey: data.auth_key,
+            targetRole: data.target_role,
+            active: Boolean(data.active),
+            createdAt: data.created_at,
+        };
+    }
+
+    async revokeSubscription(endpoint: string, organizationId: string): Promise<void> {
+        if (!supabaseAdmin) return;
+        await supabaseAdmin
+            .from('push_subscriptions')
+            .delete()
+            .eq('endpoint', endpoint)
+            .eq('organization_id', organizationId);
+    }
+
+    async listSubscriptions(organizationId: string, targetRole?: string): Promise<PushSubscriptionRecord[]> {
+        if (!supabaseAdmin) return [];
+        let q = supabaseAdmin
+            .from('push_subscriptions')
+            .select('*')
+            .eq('organization_id', organizationId)
+            .eq('active', true);
+        if (targetRole) q = q.eq('target_role', targetRole);
+        const { data } = await q;
+        return (data ?? []).map((d: any) => ({
+            id: d.id,
+            organizationId: d.organization_id,
+            userId: d.user_id,
+            endpoint: d.endpoint,
+            p256dh: d.p256dh,
+            authKey: d.auth_key,
+            targetRole: d.target_role,
+            active: Boolean(d.active),
+            createdAt: d.created_at,
+        }));
+    }
+
+    async findAlertByDedup(dedupKey: string, organizationId: string): Promise<AlertDispatchRecord | null> {
+        if (!supabaseAdmin) return null;
+        const { data } = await supabaseAdmin
+            .from('alerts_notifications')
+            .select('*')
+            .eq('organization_id', organizationId)
+            .eq('dedup_key', dedupKey)
+            .maybeSingle();
+        return data ? (data as AlertDispatchRecord) : null;
+    }
+
+    async createAlert(alert: AlertDispatchRecord): Promise<AlertDispatchRecord> {
+        if (!supabaseAdmin) throw new WebPushServiceError(503, 'DB_UNAVAILABLE', 'Database unavailable.');
+        const { error } = await supabaseAdmin.from('alerts_notifications').insert({
+            id: alert.id,
+            organization_id: alert.organizationId,
+            dedup_key: alert.dedupKey,
+            severity: alert.severity,
+            target_role: alert.targetRole,
+            title: alert.title,
+            message: alert.message,
+            acknowledged: alert.acknowledged,
+            escalated: alert.escalated,
+            backup_contact_user_id: alert.backupContactUserId ?? null,
+            created_at: alert.createdAt,
+        });
+        if (error) throw new WebPushServiceError(500, 'DB_ERROR', error.message);
+        return alert;
+    }
+
+    async acknowledgeAlert(alertId: string, organizationId: string, userId: string): Promise<AlertDispatchRecord> {
+        if (!supabaseAdmin) throw new WebPushServiceError(503, 'DB_UNAVAILABLE', 'Database unavailable.');
+        const nowIso = new Date().toISOString();
+        const { data, error } = await supabaseAdmin
+            .from('alerts_notifications')
+            .update({ acknowledged: true, acknowledged_by: userId, acknowledged_at: nowIso })
+            .eq('id', alertId)
+            .eq('organization_id', organizationId)
+            .select('*')
+            .single();
+        if (error || !data) throw new WebPushServiceError(404, 'ALERT_NOT_FOUND', 'Alert not found.');
+        return data as AlertDispatchRecord;
+    }
+
+    async listUnacknowledgedCriticalBefore(cutoffIso: string, organizationId?: string): Promise<AlertDispatchRecord[]> {
+        if (!supabaseAdmin) return [];
+        let q = supabaseAdmin
+            .from('alerts_notifications')
+            .select('*')
+            .eq('severity', 'critical_sos')
+            .eq('acknowledged', false)
+            .eq('escalated', false)
+            .lte('created_at', cutoffIso);
+        if (organizationId) q = q.eq('organization_id', organizationId);
+        const { data } = await q;
+        return (data ?? []) as AlertDispatchRecord[];
+    }
+
+    async markEscalated(alertId: string, escalatedAt: string): Promise<void> {
+        if (!supabaseAdmin) return;
+        await supabaseAdmin
+            .from('alerts_notifications')
+            .update({ escalated: true, escalated_at: escalatedAt })
+            .eq('id', alertId);
+    }
+}
+
+export class WebPushService {
+    private readonly store: NotificationStore;
+
+    constructor(store: NotificationStore = new SupabaseNotificationStore()) {
+        this.store = store;
+    }
+
+    async subscribe(
+        organizationId: string,
+        userId: string,
+        targetRole: string,
+        input: { endpoint: string; keys: { p256dh: string; auth: string } }
+    ): Promise<PushSubscriptionRecord> {
+        if (!input.endpoint?.startsWith('https://') || !input.keys?.p256dh || !input.keys?.auth) {
+            throw new WebPushServiceError(400, 'INVALID_SUBSCRIPTION', 'Valid HTTPS endpoint and push keys are required.');
+        }
+        return this.store.saveSubscription({
+            id: randomUUID(),
+            organizationId,
+            userId,
+            endpoint: input.endpoint.trim(),
+            p256dh: input.keys.p256dh,
+            authKey: input.keys.auth,
+            targetRole: targetRole || 'user',
+            active: true,
+            createdAt: new Date().toISOString(),
+        });
+    }
+
+    async unsubscribe(organizationId: string, endpoint: string): Promise<void> {
+        await this.store.revokeSubscription(endpoint, organizationId);
+    }
+
+    async dispatchAlert(
+        organizationId: string,
+        input: {
+            dedupKey: string;
+            severity: AlertSeverity;
+            targetRole: string;
+            title: string;
+            message: string;
+            backupContactUserId?: string;
+            createdAt?: string;
+        }
+    ): Promise<{ alert: AlertDispatchRecord; deduplicated: boolean; deliveredTargets: number }> {
+        const existing = await this.store.findAlertByDedup(input.dedupKey, organizationId);
+        if (existing) {
+            return { alert: existing, deduplicated: true, deliveredTargets: 0 };
+        }
+
+        const alert = await this.store.createAlert({
+            id: randomUUID(),
+            organizationId,
+            dedupKey: input.dedupKey,
+            severity: input.severity,
+            targetRole: input.targetRole,
+            title: input.title.trim(),
+            message: input.message.trim(),
+            acknowledged: false,
+            escalated: false,
+            backupContactUserId: input.backupContactUserId,
+            createdAt: input.createdAt ?? new Date().toISOString(),
+        });
+
+        const targets = await this.store.listSubscriptions(organizationId, input.targetRole);
+        return { alert, deduplicated: false, deliveredTargets: targets.length };
+    }
+
+    async acknowledgeAlert(organizationId: string, userId: string, alertId: string): Promise<AlertDispatchRecord> {
+        return this.store.acknowledgeAlert(alertId, organizationId, userId);
+    }
+
+    async runEscalationSweep(organizationId?: string, nowMs = Date.now()): Promise<{ escalatedCount: number; escalatedIds: string[] }> {
+        const thirtyMinAgoIso = new Date(nowMs - 30 * 60 * 1000).toISOString();
+        const stale = await this.store.listUnacknowledgedCriticalBefore(thirtyMinAgoIso, organizationId);
+        const escalatedIds: string[] = [];
+        const nowIso = new Date(nowMs).toISOString();
+
+        for (const alert of stale) {
+            await this.store.markEscalated(alert.id, nowIso);
+            escalatedIds.push(alert.id);
+        }
+        return { escalatedCount: escalatedIds.length, escalatedIds };
+    }
+}

@@ -23,6 +23,7 @@ import {
     logAgentActivity,
     saveAgentOutput,
 } from '../services/userContext.js';
+import { isConsentGranted } from '../services/consentService.js';
 
 export const modulesRouter = Router();
 
@@ -52,7 +53,8 @@ modulesRouter.post('/:module/run', async (req: Request, res: Response) => {
     const userEmail = req.userEmail || 'unknown@qsimutron.com';
 
     const bodyParams = (req.body as { userParams?: Record<string, string> })?.userParams ?? {};
-    const persistedDNA = await loadActiveBusinessDNA(userId).catch(() => null);
+    const dnaConsent = await isConsentGranted(organizationId, userId, 'business_dna');
+    const persistedDNA = dnaConsent ? await loadActiveBusinessDNA(userId).catch(() => null) : null;
     const mergedParams = dnaToUserParams(persistedDNA, bodyParams);
 
     if (!mergedParams.industry) {

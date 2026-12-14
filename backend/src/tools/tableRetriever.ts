@@ -1,39 +1,53 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   Enterprise GenAI Platform — Table Retriever Tool
-   Invokes the Data Fabric to get structured data, then formats it as TableContentData.
+   Q-Simutron — Table Retriever Tool (Real Retrieved Data Only)
+   Maps real rows returned by a live enterprise connector directly to
+   TableContentData without inventing or synthesizing enterprise records.
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { fetchFromDataFabric, type DataSourceType } from '../dataFabric/index.js';
-import { callClaude } from '../groq.js';
 import type { TableContentData } from '../types.js';
 
 export async function generateTable(
     query: string,
-    source: DataSourceType
+    source: DataSourceType,
+    organizationId?: string
 ): Promise<TableContentData> {
     console.log(`[Tool] TableRetriever triggered via ${source}`);
 
-    // Fetch raw operational/relational data
-    const rawData = await fetchFromDataFabric(source, query, "Extract record-level relational data.");
+    const rawData = await fetchFromDataFabric(source, query, organizationId);
 
-    const rawTable = await callClaude(
-        `You are a grid/table generator for the Qsimutron platform.
-Given this raw data, generate a TableContentData JSON object.
-Return ONLY valid JSON (no markdown):
-{"summary":"1-sentence table summary.","columns":["Col1","Col2"],"rows":[["Val1","Val2"]]}
-Raw Data: ${JSON.stringify(rawData)}
-Original Query: ${query}`,
-        `Format as TableContentData. Provide 4-6 columns and 4-6 rows of realistic enterprise data.`,
-        700
-    );
-
-    try {
-        return JSON.parse(rawTable.replace(/```json|```/g, '').trim());
-    } catch {
+    if (!rawData.retrieved) {
         return {
-            summary: 'Records retrieved successfully.',
-            columns: ['ID', 'Asset', 'Status', 'Risk'],
-            rows: [['001', 'Compressor-A', 'Active', 'Low']],
+            summary: rawData.summary || `No verified data retrieved from ${rawData.source} (${rawData.status}).`,
+            columns: ['Connector', 'Status', 'Detail'],
+            rows: [[rawData.source, rawData.status, rawData.error || rawData.summary]],
         };
     }
+
+    if (rawData.rows.length === 0) {
+        return {
+            summary: `${rawData.source} connected successfully, but the query returned 0 rows.`,
+            columns: rawData.columns && rawData.columns.length > 0 ? rawData.columns : ['Status'],
+            rows: [],
+        };
+    }
+
+    const columns = rawData.columns && rawData.columns.length > 0
+        ? rawData.columns
+        : Object.keys(rawData.rows[0]);
+
+    const rows = rawData.rows.slice(0, 50).map((row) =>
+        columns.map((col) => {
+            const val = row[col];
+            if (val === null || val === undefined) return '';
+            if (typeof val === 'object') return JSON.stringify(val);
+            return String(val);
+        })
+    );
+
+    return {
+        summary: rawData.summary,
+        columns,
+        rows,
+    };
 }

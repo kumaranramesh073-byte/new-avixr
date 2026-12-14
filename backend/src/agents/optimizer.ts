@@ -14,7 +14,7 @@ export async function executeOptimizer(
 
     // Optimizers usually return heavily structured constraint analysis;
     // for the UI we'll represent it as a specialized text summary.
-    const content = await runOptimization(query);
+    const content = await runOptimization(query, step.organizationId);
 
     return {
         type: "AgentResult",

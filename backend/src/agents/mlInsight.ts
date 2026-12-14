@@ -15,11 +15,11 @@ export async function executeMLInsight(
     console.log(`[Agent] ML Insight → Tooling...`);
 
     let content;
-    // An ML Insight might need to produce a chart (e.g., forecast graph) or a text summary.
+    const source = (step.dataSource as DataSourceType) || 'unconfigured';
     if (step.type === 'chart') {
-        content = await generateChart(query, (step.dataSource as DataSourceType) || 'bigquery');
+        content = await generateChart(query, source, step.organizationId);
     } else {
-        content = await generateTextAnalysis(query, (step.dataSource as DataSourceType) || 'deltalake');
+        content = await generateTextAnalysis(query, source, step.organizationId);
     }
 
     return {

@@ -15,11 +15,11 @@ export async function executeDashboard(
     console.log(`[Agent] Dashboard → Tooling...`);
 
     let content;
+    const source = (step.dataSource as DataSourceType) || 'unconfigured';
     if (step.type === 'map') {
-        content = await generateMap(query, (step.dataSource as DataSourceType) || 'bigquery');
+        content = await generateMap(query, source, step.organizationId);
     } else {
-        // Default to chart for dashboard agent
-        content = await generateChart(query, (step.dataSource as DataSourceType) || 'snowflake');
+        content = await generateChart(query, source, step.organizationId);
     }
 
     return {

@@ -63,9 +63,9 @@ Rules:
         return {
             causalChain: [],
             rippleEffects: [],
-            systemStability: 0.7,
+            systemStability: 0,
             criticalPaths: ['Unable to compute critical paths from available data'],
-            summary: 'Simulation completed with limited causal inference from available agent outputs.',
+            summary: 'Insufficient causal data from available agent outputs.',
         };
     }
 }
