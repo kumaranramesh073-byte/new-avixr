@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { LogIn, UserPlus, ArrowRight, ArrowLeft, Eye, EyeOff } from 'lucide-react';
+import { LogIn, UserPlus, ArrowRight, ArrowLeft, Eye, EyeOff, Mail, KeyRound } from 'lucide-react';
 import { useAuthStore } from '../store/authStore';
 import { useToastStore } from '../store/toastStore';
+import { supabase } from '../lib/supabase';
 
 function Field({
     label, type = 'text', value, onChange, placeholder, required = true, hint,
@@ -60,18 +61,23 @@ const btn = (extra?: React.CSSProperties): React.CSSProperties => ({
 export default function Auth() {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
-    const { login, signup, signInWithGoogle } = useAuthStore();
+    const { login, signup } = useAuthStore();
     const addToast = useToastStore(s => s.addToast);
 
-    const [mode, setMode] = useState<'login' | 'signup'>(
-        searchParams.get('mode') === 'signup' ? 'signup' : 'login'
+    const [mode, setMode] = useState<'login' | 'signup' | 'otp' | 'forgot' | 'reset'>(
+        searchParams.get('mode') === 'signup' ? 'signup'
+            : searchParams.get('mode') === 'reset' ? 'reset'
+            : 'login'
     );
     const [step, setStep] = useState(1);
     const [loading, setLoading] = useState(false);
 
-    // login
+    // login / otp / forgot / reset
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [otpCode, setOtpCode] = useState('');
+    const [otpSent, setOtpSent] = useState(false);
+    const [newPassword, setNewPassword] = useState('');
 
     // signup step 1
     const [name, setName] = useState('');
@@ -84,14 +90,78 @@ export default function Auth() {
 
     useEffect(() => {
         if (searchParams.get('mode') === 'signup') setMode('signup');
+        if (searchParams.get('mode') === 'reset') setMode('reset');
+        const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+            if (event === 'PASSWORD_RECOVERY') setMode('reset');
+        });
+        return () => subscription.unsubscribe();
     }, [searchParams]);
 
-    const handleGoogleSignIn = async () => {
+    const handleSendOtp = async (e: React.FormEvent) => {
+        e.preventDefault();
         setLoading(true);
         try {
-            await signInWithGoogle();
+            const { error } = await supabase.auth.signInWithOtp({
+                email,
+                options: { emailRedirectTo: `${window.location.origin}/auth` },
+            });
+            if (error) throw error;
+            setOtpSent(true);
+            addToast('Check your email for the magic link or 6-digit code', 'success');
         } catch (err: any) {
-            addToast(err.message || 'Google sign-in failed', 'error');
+            addToast(err.message || 'Failed to send OTP', 'error');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleVerifyOtp = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setLoading(true);
+        try {
+            const { error } = await supabase.auth.verifyOtp({ email, token: otpCode.trim(), type: 'email' });
+            if (error) throw error;
+            addToast('Signed in successfully', 'success');
+            navigate('/morning');
+        } catch (err: any) {
+            addToast(err.message || 'Invalid or expired code', 'error');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleForgotPassword = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setLoading(true);
+        try {
+            const { error } = await supabase.auth.resetPasswordForEmail(email, {
+                redirectTo: `${window.location.origin}/auth?mode=reset`,
+            });
+            if (error) throw error;
+            addToast('Password reset link sent to your email', 'success');
+            setMode('login');
+        } catch (err: any) {
+            addToast(err.message || 'Failed to send reset email', 'error');
+        } finally {
+            setLoading(false);
+        }
+    };
+
+    const handleResetPassword = async (e: React.FormEvent) => {
+        e.preventDefault();
+        if (newPassword.length < 6) {
+            addToast('Password must be at least 6 characters', 'error');
+            return;
+        }
+        setLoading(true);
+        try {
+            const { error } = await supabase.auth.updateUser({ password: newPassword });
+            if (error) throw error;
+            addToast('Password updated! You are signed in.', 'success');
+            navigate('/morning');
+        } catch (err: any) {
+            addToast(err.message || 'Failed to update password', 'error');
+        } finally {
             setLoading(false);
         }
     };
@@ -181,9 +251,59 @@ export default function Auth() {
                             <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
                                 <Field label="Email" type="email" value={email} onChange={setEmail} placeholder="you@company.com" />
                                 <Field label="Password" type="password" value={password} onChange={setPassword} placeholder="••••••••" />
+                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+                                    <button type="button" onClick={() => { setOtpSent(false); setMode('otp'); }} style={{ background: 'none', border: 'none', color: '#6366f1', fontWeight: 600, cursor: 'pointer', padding: 0, fontFamily: 'inherit' }}>
+                                        Sign in with Magic Link / OTP
+                                    </button>
+                                    <button type="button" onClick={() => setMode('forgot')} style={{ background: 'none', border: 'none', color: '#6b7280', fontWeight: 500, cursor: 'pointer', padding: 0, fontFamily: 'inherit' }}>
+                                        Forgot password?
+                                    </button>
+                                </div>
                                 <motion.button type="submit" disabled={loading} whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.98 }}
                                     style={btn({ marginTop: 6, opacity: loading ? 0.7 : 1, cursor: loading ? 'not-allowed' : 'pointer' })}>
                                     {loading ? 'Signing in…' : <><LogIn size={16} /> Sign In</>}
+                                </motion.button>
+                            </form>
+                        )}
+
+                        {/* ── MAGIC LINK / OTP ── */}
+                        {mode === 'otp' && (
+                            <form onSubmit={otpSent ? handleVerifyOtp : handleSendOtp} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                                <Field label="Email" type="email" value={email} onChange={setEmail} placeholder="you@company.com" />
+                                {otpSent && (
+                                    <Field label="6-Digit Code (or click link in email)" value={otpCode} onChange={setOtpCode} placeholder="123456" />
+                                )}
+                                <motion.button type="submit" disabled={loading} whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.98 }}
+                                    style={btn({ marginTop: 6, opacity: loading ? 0.7 : 1, cursor: loading ? 'not-allowed' : 'pointer' })}>
+                                    {loading ? 'Processing…' : otpSent ? <><KeyRound size={16} /> Verify Code</> : <><Mail size={16} /> Send Magic Link / OTP</>}
+                                </motion.button>
+                                <button type="button" onClick={() => setMode('login')} style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: 12, cursor: 'pointer', fontFamily: 'inherit' }}>
+                                    Back to password sign in
+                                </button>
+                            </form>
+                        )}
+
+                        {/* ── FORGOT PASSWORD ── */}
+                        {mode === 'forgot' && (
+                            <form onSubmit={handleForgotPassword} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                                <Field label="Account Email" type="email" value={email} onChange={setEmail} placeholder="you@company.com" />
+                                <motion.button type="submit" disabled={loading} whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.98 }}
+                                    style={btn({ marginTop: 6, opacity: loading ? 0.7 : 1, cursor: loading ? 'not-allowed' : 'pointer' })}>
+                                    {loading ? 'Sending…' : <><Mail size={16} /> Send Reset Link</>}
+                                </motion.button>
+                                <button type="button" onClick={() => setMode('login')} style={{ background: 'none', border: 'none', color: '#6b7280', fontSize: 12, cursor: 'pointer', fontFamily: 'inherit' }}>
+                                    Back to sign in
+                                </button>
+                            </form>
+                        )}
+
+                        {/* ── RESET PASSWORD ── */}
+                        {mode === 'reset' && (
+                            <form onSubmit={handleResetPassword} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                                <Field label="New Password" type="password" value={newPassword} onChange={setNewPassword} placeholder="Min. 6 characters" />
+                                <motion.button type="submit" disabled={loading} whileHover={{ scale: 1.01 }} whileTap={{ scale: 0.98 }}
+                                    style={btn({ marginTop: 6, opacity: loading ? 0.7 : 1, cursor: loading ? 'not-allowed' : 'pointer' })}>
+                                    {loading ? 'Updating…' : <><KeyRound size={16} /> Update Password</>}
                                 </motion.button>
                             </form>
                         )}
@@ -223,31 +343,6 @@ export default function Auth() {
                             </form>
                         )}
 
-                        {/* ── OAUTH DIVIDER & BUTTON ── */}
-                        {step === 1 && (
-                            <div style={{ marginTop: 24 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 }}>
-                                    <div style={{ flex: 1, height: 1, background: '#e5e7eb' }} />
-                                    <span style={{ fontSize: 11, fontWeight: 600, color: '#9ca3af', letterSpacing: '0.05em' }}>OR CONTINUE WITH</span>
-                                    <div style={{ flex: 1, height: 1, background: '#e5e7eb' }} />
-                                </div>
-                                <button type="button" onClick={handleGoogleSignIn} disabled={loading} style={{
-                                    width: '100%', padding: '10px', borderRadius: 10, border: '1.5px solid #e5e7eb',
-                                    background: '#ffffff', color: '#374151', cursor: loading ? 'not-allowed' : 'pointer',
-                                    fontSize: 14, fontWeight: 600, fontFamily: 'inherit', display: 'flex',
-                                    alignItems: 'center', justifyContent: 'center', gap: 10, transition: 'all 0.2s',
-                                    opacity: loading ? 0.7 : 1
-                                }}>
-                                    <svg width="18" height="18" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                                        <path d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" fill="#4285F4"/>
-                                        <path d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" fill="#34A853"/>
-                                        <path d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z" fill="#FBBC05"/>
-                                        <path d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z" fill="#EA4335"/>
-                                    </svg>
-                                    Sign in with Google
-                                </button>
-                            </div>
-                        )}
                     </div>
 
                     {/* Step dots for signup */}
