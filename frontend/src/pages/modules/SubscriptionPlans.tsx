@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Check } from 'lucide-react';
+import { Check, ArrowRight, X } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { useToastStore } from '../../store/toastStore';
 import {
@@ -52,6 +52,7 @@ export default function SubscriptionPlans() {
     const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>(initialCycle);
     const [plans, setPlans] = useState<PaymentPlanItem[]>(FALLBACK_PLANS);
     const [checkingOutPlan, setCheckingOutPlan] = useState<string | null>(null);
+    const [compareOpen, setCompareOpen] = useState(false);
     const [paymentOutcome, setPaymentOutcome] = useState<{
         status: 'success' | 'failed' | 'cancelled' | 'pending';
         planName: string;
@@ -147,13 +148,13 @@ export default function SubscriptionPlans() {
                         Manage your plan, simulation usage and payments.
                     </p>
 
-                    <div className="mt-6 inline-flex rounded-full border border-slate-200 bg-slate-100 p-1 text-xs font-semibold">
+                    <div className="mt-6 inline-flex rounded-full border border-slate-200 bg-white p-1 text-xs font-semibold shadow-sm">
                         <button
                             type="button"
                             onClick={() => setBillingCycle('monthly')}
                             className={`rounded-full px-5 py-1.5 transition ${
                                 billingCycle === 'monthly'
-                                    ? 'bg-white text-slate-900 shadow-sm'
+                                    ? 'bg-[#1d4ed8] text-white shadow-sm'
                                     : 'text-slate-600 hover:text-slate-900'
                             }`}
                         >
@@ -164,7 +165,7 @@ export default function SubscriptionPlans() {
                             onClick={() => setBillingCycle('yearly')}
                             className={`rounded-full px-5 py-1.5 transition ${
                                 billingCycle === 'yearly'
-                                    ? 'bg-white text-slate-900 shadow-sm'
+                                    ? 'bg-[#1d4ed8] text-white shadow-sm'
                                     : 'text-slate-600 hover:text-slate-900'
                             }`}
                         >
@@ -194,67 +195,137 @@ export default function SubscriptionPlans() {
                     </div>
                 )}
 
-                <div className="mt-8 grid gap-6 md:grid-cols-3">
-                    {visiblePlans.map((plan) => {
-                        const isCurrent = entitlement?.isPaidPlan && entitlement.plan === plan.subscriptionPlan;
-                        const isBusy = checkingOutPlan === plan.code;
-                        const features = PLAN_FEATURES[plan.subscriptionPlan] || [];
-                        return (
-                            <div
-                                key={plan.code}
-                                className="flex flex-col justify-between rounded-2xl border border-slate-200/90 border-t-[3px] border-t-amber-400 bg-white/90 p-6 shadow-sm transition hover:-translate-y-1 hover:shadow-md"
-                            >
-                                <div>
-                                    <div className="flex items-center justify-between">
-                                        <h2 className="text-lg font-bold text-slate-900">{plan.subscriptionPlan}</h2>
-                                        {isCurrent && (
-                                            <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                                                Current plan
-                                            </span>
-                                        )}
-                                    </div>
-                                    <div className="mt-4 flex items-baseline gap-1">
-                                        <span className="text-3xl font-extrabold tracking-tight text-slate-900">
-                                            ₹{plan.displayTotalInr.toLocaleString('en-IN')}
-                                        </span>
-                                        <span className="text-sm text-slate-500">
-                                            /{plan.billingCycle === 'yearly' ? 'year' : 'month'}
-                                        </span>
-                                    </div>
-                                    {plan.billingCycle === 'yearly' && (
-                                        <p className="mt-1 text-xs text-slate-400">Billed yearly</p>
-                                    )}
+                <div className="relative mt-10">
+                    {/* Floating 3D-style Q-Simutron blue cube behind the glass cards */}
+                    <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-[31%] top-1/2 hidden h-44 w-44 -translate-y-1/2 rotate-12 rounded-3xl bg-gradient-to-br from-blue-500 via-indigo-600 to-blue-700 opacity-85 shadow-2xl md:block"
+                    />
 
-                                    <ul className="mt-6 space-y-2.5 text-sm text-slate-600">
-                                        {features.map((feat) => (
-                                            <li key={feat} className="flex items-center gap-2">
-                                                <Check size={15} className="shrink-0 text-blue-600" />
-                                                <span>{feat}</span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </div>
-
-                                <button
-                                    type="button"
-                                    disabled={Boolean(checkingOutPlan) || isCurrent}
-                                    onClick={() => void handleSubscribe(plan)}
-                                    className="mt-8 w-full rounded-xl border border-blue-600 bg-white px-4 py-2.5 text-sm font-semibold text-blue-600 transition hover:bg-blue-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    <div className="relative z-10 grid gap-6 md:grid-cols-3">
+                        {visiblePlans.map((plan) => {
+                            const isCurrent = entitlement?.isPaidPlan && entitlement.plan === plan.subscriptionPlan;
+                            const isBusy = checkingOutPlan === plan.code;
+                            const features = PLAN_FEATURES[plan.subscriptionPlan] || [];
+                            return (
+                                <div
+                                    key={plan.code}
+                                    className="flex flex-col justify-between rounded-2xl border border-slate-200/80 border-t-[2px] border-t-[#c8a24a] bg-white/75 p-6 shadow-md backdrop-blur-md transition hover:-translate-y-1 hover:shadow-lg"
                                 >
-                                    {isCurrent
-                                        ? 'Current plan'
-                                        : isBusy
-                                          ? 'Opening Razorpay…'
-                                          : `Choose ${plan.subscriptionPlan}`}
-                                </button>
-                            </div>
-                        );
-                    })}
+                                    <div>
+                                        <div className="flex items-center justify-between">
+                                            <h2 className="text-base font-bold text-slate-900">{plan.subscriptionPlan}</h2>
+                                            {isCurrent && (
+                                                <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                                                    Current plan
+                                                </span>
+                                            )}
+                                        </div>
+                                        <div className="mt-4 flex items-baseline gap-1">
+                                            <span className="text-3xl font-extrabold tracking-tight text-slate-900">
+                                                ₹{plan.displayTotalInr.toLocaleString('en-IN')}
+                                            </span>
+                                            <span className="text-xs text-slate-500">
+                                                /{plan.billingCycle === 'yearly' ? 'year' : 'month'}
+                                            </span>
+                                        </div>
+                                        <p className="mt-1 text-xs text-slate-400">
+                                            {plan.billingCycle === 'yearly' ? 'Billed yearly' : 'Billed monthly'}
+                                        </p>
+
+                                        <ul className="mt-6 space-y-2.5 text-xs text-slate-600">
+                                            {features.map((feat) => (
+                                                <li key={feat} className="flex items-center gap-2">
+                                                    <Check size={14} className="shrink-0 text-blue-600" />
+                                                    <span>{feat}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        disabled={Boolean(checkingOutPlan) || isCurrent}
+                                        onClick={() => void handleSubscribe(plan)}
+                                        className="mt-8 flex w-full items-center justify-center gap-1.5 rounded-lg border border-blue-700/70 bg-white/90 px-4 py-2.5 text-xs font-semibold text-slate-800 transition hover:bg-[#1d4ed8] hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                                    >
+                                        {isCurrent ? (
+                                            'Current plan'
+                                        ) : isBusy ? (
+                                            'Opening Razorpay…'
+                                        ) : (
+                                            <>
+                                                <span>Choose {plan.subscriptionPlan}</span>
+                                                <ArrowRight size={13} />
+                                            </>
+                                        )}
+                                    </button>
+                                </div>
+                            );
+                        })}
+                    </div>
                 </div>
 
-                <p className="mt-8 text-center text-xs text-slate-500">
-                    Free plan: 2 OCT simulations. Prices are in Indian rupees. Payments are securely processed by Razorpay.
+                <div className="mt-8 flex justify-center">
+                    <button
+                        type="button"
+                        onClick={() => setCompareOpen(true)}
+                        className="inline-flex items-center gap-2 rounded-lg bg-[#1d4ed8] px-6 py-2.5 text-xs font-semibold text-white shadow-md transition hover:bg-slate-900"
+                    >
+                        <span>Explore plans</span>
+                        <ArrowRight size={14} />
+                    </button>
+                </div>
+
+                <p className="mt-6 text-center text-[11px] text-slate-500">
+                    Free plan: 2 OCT simulations. Prices are in Indian rupees. Monthly plans renew every month and annual plans once a year. Payments are processed securely by Razorpay.
                 </p>
+
+                {compareOpen && (
+                    <div
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
+                        onClick={() => setCompareOpen(false)}
+                    >
+                        <div
+                            className="relative w-full max-w-4xl rounded-2xl border border-slate-200 bg-white/95 p-6 shadow-2xl"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                                <div>
+                                    <p className="text-[11px] font-semibold uppercase tracking-wider text-blue-600">Compare plans</p>
+                                    <h3 className="text-lg font-bold text-slate-900">What each plan includes</h3>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setCompareOpen(false)}
+                                    className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                                    aria-label="Close plan comparison"
+                                >
+                                    <X size={18} />
+                                </button>
+                            </div>
+                            <div className="mt-5 grid gap-4 md:grid-cols-3">
+                                {visiblePlans.map((plan) => (
+                                    <div key={plan.code} className="rounded-xl border border-slate-200 border-t-2 border-t-[#c8a24a] bg-white p-4">
+                                        <h4 className="font-bold text-slate-900">{plan.subscriptionPlan} plan</h4>
+                                        <p className="mt-1 text-xl font-extrabold text-slate-900">
+                                            ₹{plan.displayTotalInr.toLocaleString('en-IN')}
+                                            <span className="text-xs font-normal text-slate-500">/{plan.billingCycle === 'yearly' ? 'year' : 'month'}</span>
+                                        </p>
+                                        <ul className="mt-4 space-y-2 text-xs text-slate-600">
+                                            {(PLAN_FEATURES[plan.subscriptionPlan] || []).map((f) => (
+                                                <li key={f} className="flex items-center gap-1.5">
+                                                    <Check size={13} className="text-blue-600" />
+                                                    <span>{f}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                )}
             </div>
         </div>
     );
