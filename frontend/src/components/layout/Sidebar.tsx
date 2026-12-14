@@ -2,7 +2,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
     Home, Cpu, Brain, GitFork, TrendingUp, Shield,
     Globe, Users, BarChart2, Heart, FileText, Plug,
-    UsersRound, Settings, HelpCircle, LogOut, RefreshCw,
+    UsersRound, Tag, Settings, HelpCircle, LogOut, RefreshCw,
     ChevronRight,
 } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
@@ -53,6 +53,7 @@ const CORE_MODULES: NavItem[] = [
 ];
 
 const BOTTOM_ITEMS: NavItem[] = [
+    { path: '/subscription-plans', icon: Tag, label: 'Plans' },
     { path: '/settings', icon: Settings, label: 'Settings' },
     { path: '/help', icon: HelpCircle, label: 'Help' },
 ];

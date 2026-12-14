@@ -1,39 +1,24 @@
 import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Settings as SettingsIcon, Save, Shield, BrainCircuit, Trash2, Lock, CreditCard, Check } from 'lucide-react';
+import { Settings as SettingsIcon, Save, Shield, BrainCircuit, Trash2, Lock } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
 import { useToastStore } from '../../store/toastStore';
 import {
-    createPaymentOrderApi,
     deleteAllCustomerDataApi,
     getConsentPreferencesApi,
-    getPaymentPlansApi,
     setConsentPreferenceApi,
-    verifyPaymentApi,
     type ConsentCategory,
     type ConsentPreferenceItem,
-    type PaymentPlanItem,
 } from '../../api/client';
-import { executeRazorpayCheckoutFlow } from '../../lib/razorpayCheckout';
 
 export default function Settings() {
-    const { businessDNA, completeOnboarding, user, entitlement, refreshEntitlement } = useAuthStore();
+    const { businessDNA, completeOnboarding } = useAuthStore();
     const addToast = useToastStore(s => s.addToast);
     const [dnaForm, setDnaForm] = useState(businessDNA || {
         companyName: '', companyWebsite: '', industry: '', companyDescription: '',
         teamSize: '', goals: [] as string[],
     });
     const [saving, setSaving] = useState(false);
-    const [plans, setPlans] = useState<PaymentPlanItem[]>([]);
-    const [plansLoading, setPlansLoading] = useState(true);
-    const [billingCycle, setBillingCycle] = useState<'monthly' | 'yearly'>('monthly');
-    const [checkingOutPlan, setCheckingOutPlan] = useState<string | null>(null);
-    const [paymentOutcome, setPaymentOutcome] = useState<{
-        status: 'success' | 'failed' | 'cancelled' | 'pending';
-        planName: string;
-        message: string;
-        plan?: PaymentPlanItem;
-    } | null>(null);
     const [consents, setConsents] = useState<ConsentPreferenceItem[]>([]);
     const [consentBusy, setConsentBusy] = useState<string | null>(null);
     const [deleteConfirmText, setDeleteConfirmText] = useState('');
@@ -52,76 +37,8 @@ export default function Settings() {
         getConsentPreferencesApi()
             .then((res) => setConsents(res.preferences || []))
             .catch(() => {});
-        getPaymentPlansApi()
-            .then((res) => setPlans(res.plans || []))
-            .catch(() => {})
-            .finally(() => setPlansLoading(false));
-        refreshEntitlement().catch(() => {});
-    }, [refreshEntitlement]);
+    }, []);
 
-    const visiblePlans = plans
-        .filter((p) => p.billingCycle === billingCycle && ['Basic', 'Plus', 'Pro'].includes(p.subscriptionPlan))
-        .slice(0, 3);
-    const testPackagePlan = plans.find((p) => p.code === 'test_1_inr') || null;
-
-    const handleSubscribe = async (plan: PaymentPlanItem) => {
-        if (checkingOutPlan) return;
-        setCheckingOutPlan(plan.code);
-        setPaymentOutcome(null);
-        try {
-            const result = await executeRazorpayCheckoutFlow(
-                {
-                    planCode: plan.code,
-                    expectedAmountPaise: plan.totalAmountPaise,
-                    planName: plan.name,
-                    userEmail: user?.email,
-                    userName: user?.displayName,
-                    userPhone: user?.phone,
-                },
-                {
-                    createOrder: createPaymentOrderApi,
-                    verifyPayment: verifyPaymentApi,
-                    refreshEntitlement,
-                }
-            );
-
-            if (result.status === 'activated') {
-                setPaymentOutcome({
-                    status: 'success',
-                    planName: plan.name,
-                    message: `${plan.name} payment verified and confirmed.`,
-                });
-                addToast(`${plan.name} activated!`, 'success');
-            } else if (result.status === 'pending') {
-                setPaymentOutcome({
-                    status: 'pending',
-                    planName: plan.name,
-                    message: result.message,
-                    plan,
-                });
-                addToast(result.message, 'info');
-            } else {
-                setPaymentOutcome({
-                    status: 'cancelled',
-                    planName: plan.name,
-                    message: 'Payment was cancelled. No charges were made.',
-                    plan,
-                });
-                addToast('Payment cancelled. No charges were made.', 'info');
-            }
-        } catch (err: any) {
-            const msg = err?.message || 'Payment checkout failed';
-            setPaymentOutcome({
-                status: 'failed',
-                planName: plan.name,
-                message: msg,
-                plan,
-            });
-            addToast(msg, 'error');
-        } finally {
-            setCheckingOutPlan(null);
-        }
-    };
 
     const handleToggleConsent = async (category: ConsentCategory, nextGranted: boolean) => {
         setConsentBusy(category);
@@ -270,159 +187,6 @@ export default function Settings() {
                     </CardContent>
                 </Card>
 
-                {/* Subscription & Billing */}
-                <Card>
-                    <CardHeader className="border-b bg-white/5 pb-4">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div className="flex items-center gap-2">
-                                <CreditCard size={18} className="text-primary" />
-                                <div>
-                                    <CardTitle className="text-base">Subscription &amp; Billing</CardTitle>
-                                    <CardDescription className="text-xs">
-                                        Current Plan: <span className="font-semibold text-foreground">{entitlement?.plan || 'Free'}</span>
-                                        {entitlement && !entitlement.isPaidPlan && (
-                                            <> · {entitlement.freeRemaining} of {entitlement.freeLimit} free simulations remaining</>
-                                        )}
-                                    </CardDescription>
-                                </div>
-                            </div>
-                            <div className="inline-flex rounded-md border border-slate-200 bg-slate-50 p-0.5 text-xs">
-                                <button
-                                    type="button"
-                                    onClick={() => setBillingCycle('monthly')}
-                                    className={`rounded px-3 py-1 font-medium transition ${
-                                        billingCycle === 'monthly'
-                                            ? 'bg-primary text-white shadow-sm'
-                                            : 'text-slate-600 hover:text-slate-900'
-                                    }`}
-                                >
-                                    Monthly
-                                </button>
-                                <button
-                                    type="button"
-                                    onClick={() => setBillingCycle('yearly')}
-                                    className={`rounded px-3 py-1 font-medium transition ${
-                                        billingCycle === 'yearly'
-                                            ? 'bg-primary text-white shadow-sm'
-                                            : 'text-slate-600 hover:text-slate-900'
-                                    }`}
-                                >
-                                    Yearly
-                                </button>
-                            </div>
-                        </div>
-                    </CardHeader>
-                    <CardContent className="pt-6">
-                        {plansLoading ? (
-                            <p className="text-xs text-muted-foreground">Loading subscription plans...</p>
-                        ) : visiblePlans.length === 0 ? (
-                            <p className="text-xs text-muted-foreground">Subscription plans are currently unavailable.</p>
-                        ) : (
-                            <div className="grid gap-4 md:grid-cols-3">
-                                {visiblePlans.map((plan) => {
-                                    const isCurrent = entitlement?.isPaidPlan && entitlement.plan === plan.subscriptionPlan;
-                                    const isBusy = checkingOutPlan === plan.code;
-                                    return (
-                                        <div key={plan.code} className="flex flex-col justify-between rounded-lg border border-slate-200 p-4">
-                                            <div className="space-y-2">
-                                                <div className="flex items-center justify-between">
-                                                    <h3 className="text-sm font-bold text-foreground">{plan.subscriptionPlan}</h3>
-                                                    {isCurrent && (
-                                                        <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                                                            Active
-                                                        </span>
-                                                    )}
-                                                </div>
-                                                <p className="text-xl font-bold text-foreground">
-                                                    ₹{plan.displayTotalInr.toLocaleString('en-IN')}
-                                                    <span className="text-xs font-normal text-muted-foreground">
-                                                        /{plan.billingCycle === 'yearly' ? 'yr' : 'mo'}
-                                                    </span>
-                                                </p>
-                                                <ul className="space-y-1 pt-2 text-xs text-muted-foreground">
-                                                    <li className="flex items-center gap-1.5">
-                                                        <Check size={12} className="text-primary" />
-                                                        Unlimited simulations
-                                                    </li>
-                                                    <li className="flex items-center gap-1.5">
-                                                        <Check size={12} className="text-primary" />
-                                                        Up to {plan.maxSeats} team seats
-                                                    </li>
-                                                    <li className="flex items-center gap-1.5">
-                                                        <Check size={12} className="text-primary" />
-                                                        {Math.round(plan.monthlyTokenQuota / 1_000_000)}M monthly tokens
-                                                    </li>
-                                                </ul>
-                                            </div>
-                                            <button
-                                                type="button"
-                                                disabled={Boolean(checkingOutPlan) || isCurrent}
-                                                onClick={() => handleSubscribe(plan)}
-                                                className="mt-4 w-full rounded-md bg-primary px-3 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:opacity-60"
-                                            >
-                                                {isCurrent ? 'Current Plan' : isBusy ? 'Processing...' : `Subscribe ${plan.subscriptionPlan}`}
-                                            </button>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        )}
-
-                        {testPackagePlan && (
-                            <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-lg border border-dashed border-slate-300 bg-slate-50/70 p-4">
-                                <div>
-                                    <p className="text-sm font-bold text-foreground">{testPackagePlan.name}</p>
-                                    <p className="text-xs text-muted-foreground">
-                                        Temporary package for testing the Razorpay checkout integration.
-                                    </p>
-                                </div>
-                                <button
-                                    type="button"
-                                    disabled={Boolean(checkingOutPlan)}
-                                    onClick={() => handleSubscribe(testPackagePlan)}
-                                    className="rounded-md bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary/90 disabled:opacity-60"
-                                >
-                                    {checkingOutPlan === testPackagePlan.code ? 'Processing...' : 'Buy Now – ₹1'}
-                                </button>
-                            </div>
-                        )}
-
-                        {paymentOutcome && (
-                            <div
-                                className={`mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border p-4 text-xs ${
-                                    paymentOutcome.status === 'success'
-                                        ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
-                                        : paymentOutcome.status === 'failed'
-                                          ? 'border-red-200 bg-red-50 text-red-900'
-                                          : 'border-amber-200 bg-amber-50 text-amber-900'
-                                }`}
-                            >
-                                <div>
-                                    <p className="font-bold">
-                                        {paymentOutcome.status === 'success'
-                                            ? `Payment Success — ${paymentOutcome.planName}`
-                                            : paymentOutcome.status === 'failed'
-                                              ? `Payment Failed — ${paymentOutcome.planName}`
-                                              : paymentOutcome.status === 'cancelled'
-                                                ? `Payment Cancelled — ${paymentOutcome.planName}`
-                                                : `Payment Pending — ${paymentOutcome.planName}`}
-                                    </p>
-                                    <p className="mt-0.5">{paymentOutcome.message}</p>
-                                </div>
-                                {(paymentOutcome.status === 'failed' || paymentOutcome.status === 'cancelled') && paymentOutcome.plan && (
-                                    <button
-                                        type="button"
-                                        disabled={Boolean(checkingOutPlan)}
-                                        onClick={() => handleSubscribe(paymentOutcome.plan!)}
-                                        className="rounded-md bg-primary px-3 py-1.5 text-xs font-semibold text-white hover:bg-primary/90 disabled:opacity-60"
-                                    >
-                                        Retry Payment
-                                    </button>
-                                )}
-                            </div>
-                        )}
-                    </CardContent>
-                </Card>
 
                 {/* Governance & Memory */}
                 <div className="grid grid-cols-1 gap-6 md:grid-cols-2">

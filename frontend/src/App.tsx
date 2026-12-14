@@ -49,6 +49,7 @@ import CompetitorAnalysis from './pages/modules/CompetitorAnalysis';
 import DigitalTwin from './pages/modules/DigitalTwin';
 import AIAdvisor from './pages/modules/AIAdvisor';
 import ExecutiveReports from './pages/modules/ExecutiveReports';
+import SubscriptionPlans from './pages/modules/SubscriptionPlans';
 import Settings from './pages/modules/Settings';
 
 // Placeholder for new OCT modules
@@ -164,6 +165,7 @@ export default function App() {
                         <Route path="/reports" element={<ExecutiveReports />} />
                         <Route path="/integrations" element={<Placeholder title="Integrations" />} />
                         <Route path="/team" element={<Placeholder title="Team Workspace" />} />
+                        <Route path="/subscription-plans" element={<SubscriptionPlans />} />
                         <Route path="/settings" element={<Settings />} />
 
                         {/* Legacy routes kept */}
