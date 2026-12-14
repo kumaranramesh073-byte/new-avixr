@@ -12,6 +12,7 @@ declare global {
         QS_BILLING_CONFIG?: {
             apiBase: string;
             credentials: RequestCredentials;
+            loginUrl: string;
             getAuthToken: () => Promise<string>;
         };
     }
@@ -40,6 +41,7 @@ export default function Landing() {
         window.QS_BILLING_CONFIG = {
             apiBase: API_BASE,
             credentials: 'include',
+            loginUrl: '/auth',
             getAuthToken: async () => {
                 const headers = await getAuthHeaders();
                 const auth = headers.Authorization || headers.authorization || '';
