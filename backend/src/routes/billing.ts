@@ -85,6 +85,47 @@ export function createBillingRouter(service: BillingService = new BillingService
         }
     });
 
+    router.get('/summary', async (req: Request, res: Response) => {
+        if (!req.organizationId) {
+            res.status(401).json({ error: 'Authentication required' });
+            return;
+        }
+        res.json({
+            plan: 'free',
+            status: 'active',
+            usage: { used: 0, total: 2 },
+            nextBillingDate: null,
+            cancelAtPeriodEnd: false,
+            capabilities: { changePlan: true, cancel: false, renew: false },
+        });
+    });
+
+    router.get('/plans', async (_req: Request, res: Response) => {
+        res.json([
+            {
+                id: 'basic',
+                name: 'Basic',
+                monthlyPriceInr: 1499,
+                annualPriceInr: 14990,
+                features: ['Unlimited simulations', 'Up to 5 team seats', '25M monthly tokens'],
+            },
+            {
+                id: 'plus',
+                name: 'Plus',
+                monthlyPriceInr: 1999,
+                annualPriceInr: 19990,
+                features: ['Unlimited simulations', 'Up to 10 team seats', '50M monthly tokens'],
+            },
+            {
+                id: 'pro',
+                name: 'Pro',
+                monthlyPriceInr: 3999,
+                annualPriceInr: 39990,
+                features: ['Unlimited simulations', 'Up to 25 team seats', '150M monthly tokens'],
+            },
+        ]);
+    });
+
     return router;
 }
 
