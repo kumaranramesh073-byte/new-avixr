@@ -1,9 +1,19 @@
 import { useEffect, useRef } from 'react';
 import { useAuthStore } from '../store/authStore';
+import { getAuthHeaders } from '../lib/authHeaders';
+
+const API_BASE =
+    import.meta.env.VITE_API_BASE ||
+    (import.meta.env.PROD ? 'https://new-avixr.onrender.com/api' : 'http://localhost:3100/api');
 
 declare global {
     interface Window {
         __QS_AUTH?: { signedIn: boolean; logout: () => Promise<void> };
+        QS_BILLING_CONFIG?: {
+            apiBase: string;
+            credentials: RequestCredentials;
+            getAuthToken: () => Promise<string>;
+        };
     }
 }
 
@@ -27,11 +37,21 @@ export default function Landing() {
 
     useEffect(() => {
         window.__QS_AUTH = { signedIn: !isLoading && !!user, logout };
+        window.QS_BILLING_CONFIG = {
+            apiBase: API_BASE,
+            credentials: 'include',
+            getAuthToken: async () => {
+                const headers = await getAuthHeaders();
+                const auth = headers.Authorization || headers.authorization || '';
+                return auth.startsWith('Bearer ') ? auth.slice(7) : auth;
+            },
+        };
         frame.current?.contentWindow?.dispatchEvent(new Event('qs-auth'));
     }, [user, isLoading, logout]);
 
     useEffect(() => () => {
         delete window.__QS_AUTH;
+        delete window.QS_BILLING_CONFIG;
     }, []);
 
     return (

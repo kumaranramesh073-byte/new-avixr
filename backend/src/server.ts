@@ -19,7 +19,20 @@ import { resourcesRouter } from './routes/resources.js';
 import { agentsRouter } from './routes/agents.js';
 import { researchRouter } from './routes/research.js';
 import { monitoringRouter } from './routes/monitoring.js';
+import { competitorsRouter } from './routes/competitors.js';
+import { uploadsRouter } from './routes/uploads.js';
+import {
+    googleIntegrationsRouter,
+    googleOAuthCallbackHandler,
+} from './routes/googleIntegrations.js';
+import { privacyRouter } from './routes/privacy.js';
 import { paymentsRouter, razorpayWebhookHandler } from './routes/payments.js';
+import { enterpriseConnectorsRouter } from './routes/enterpriseConnectors.js';
+import { documentsRouter } from './routes/documents.js';
+import { marketIntelligenceRouter } from './routes/marketIntelligence.js';
+import billingRouter from './routes/billing.js';
+import notificationsRouter from './routes/notifications.js';
+import { startCompetitorMonitor, stopCompetitorMonitor } from './services/competitorMonitor.js';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -44,6 +57,7 @@ app.use(cors({
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Request-Id'],
+    credentials: true,
 }));
 
 // Raw request body MUST be preserved before express.json() for Razorpay webhook HMAC verification
@@ -81,7 +95,18 @@ app.use('/api/agents', requireAuth, agentsRouter);
 app.use('/api', requireAuth, resourcesRouter);
 app.use('/api/research', requireAuth, researchRouter);
 app.use('/api/monitoring', requireAuth, requireAdmin, monitoringRouter);
+app.use('/api/competitors', requireAuth, competitorsRouter);
+app.get('/api/integrations/google/callback', googleOAuthCallbackHandler);
+app.use('/api/integrations/google', requireAuth, googleIntegrationsRouter);
+app.use('/api/uploads', requireAuth, uploadsRouter);
+app.use('/api/privacy', requireAuth, privacyRouter);
+app.use('/api/account', requireAuth, privacyRouter);
 app.use('/api/payments', requireAuth, paymentsRouter);
+app.use('/api/enterprise-connectors', requireAuth, enterpriseConnectorsRouter);
+app.use('/api/documents', requireAuth, documentsRouter);
+app.use('/api/market-intelligence', requireAuth, marketIntelligenceRouter);
+app.use('/api/billing', requireAuth, billingRouter);
+app.use('/api/notifications', requireAuth, notificationsRouter);
 
 // ─── SPA Fallback ────────────────────────────────────────────────────────────
 
@@ -114,14 +139,17 @@ server.listen(config.port, '0.0.0.0', () => {
     console.log(`║     WebSocket: ws://localhost:${config.port}/ws          ║`);
     console.log(`║     CORS Origin: ${config.corsOrigin.padEnd(28)} ║`);
     console.log(`╚════════════════════════════════════════════════╝\n`);
+    startCompetitorMonitor();
 });
 
 process.on('SIGTERM', () => {
     console.log('[Server] SIGTERM received, shutting down...');
+    stopCompetitorMonitor();
     server.close(() => process.exit(0));
 });
 
 process.on('SIGINT', () => {
     console.log('[Server] SIGINT received, shutting down...');
+    stopCompetitorMonitor();
     server.close(() => process.exit(0));
 });
