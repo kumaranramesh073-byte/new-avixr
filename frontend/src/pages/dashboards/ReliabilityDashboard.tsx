@@ -8,20 +8,47 @@ import { Shield } from 'lucide-react';
 
 const TABS = ['Overview', 'CMMS Assets', 'Asset Models', 'Reliability Risk Score', 'Asset Alerts', 'Sensor Health', 'Events'];
 
+interface CmmsAsset { id: string; name: string; status: string; healthScore: number; lastMaint: string }
+interface AssetModel { name: string; version: string; type: string; accuracy: string; lastRetrained: string }
+interface SensorHealth { sensor: string; type: string; value: string; status: string; signal: string }
+interface RiskContrib { feature: string; desc: string; contrib: number; value: string; unit: string }
+interface RiskAlert { id: string; score: number; risk: string; date: string; status: string }
+interface SideAlert { id: string; model: string; risk: number; date: string }
+
+interface ReliabilityReportPayload {
+    riskTrend?: number[];
+    assets?: CmmsAsset[];
+    models?: AssetModel[];
+    sensors?: SensorHealth[];
+    contributors?: RiskContrib[];
+    alerts?: RiskAlert[];
+    sideAlerts?: SideAlert[];
+}
+
+function parseReportOutput(output: string | null): ReliabilityReportPayload {
+    if (!output) return {};
+    try {
+        const parsed = JSON.parse(output) as ReliabilityReportPayload;
+        return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+        return {};
+    }
+}
+
 export default function ReliabilityDashboard() {
     const [activeTab, setActiveTab] = useState('Reliability Risk Score');
-    const { globalSearch } = useSessionStore();
+    const { globalSearch, setGlobalSearch } = useSessionStore();
     const report = useAgentReport('RiskSynthesis');
 
     // Derive live metrics/alerts from RiskSynthesis agent report (no static mock arrays)
-    const liveData: any = report.data || {};
+    const liveData = parseReportOutput(report.output);
     const riskBars: number[] = Array.isArray(liveData.riskTrend) ? liveData.riskTrend : [];
-    const cmmsAssets: any[] = Array.isArray(liveData.assets) ? liveData.assets : [];
-    const assetModels: any[] = Array.isArray(liveData.models) ? liveData.models : [];
-    const sensorHealth: any[] = Array.isArray(liveData.sensors) ? liveData.sensors : [];
-    const contribs: any[] = Array.isArray(liveData.contributors) ? liveData.contributors : [];
-    const alerts: any[] = Array.isArray(liveData.alerts) ? liveData.alerts : [];
-    const sideAlerts: any[] = Array.isArray(liveData.sideAlerts) ? liveData.sideAlerts : [];
+    const cmmsAssets: CmmsAsset[] = Array.isArray(liveData.assets) ? liveData.assets : [];
+    const assetModels: AssetModel[] = Array.isArray(liveData.models) ? liveData.models : [];
+    const sensorHealth: SensorHealth[] = Array.isArray(liveData.sensors) ? liveData.sensors : [];
+    const contribs: RiskContrib[] = Array.isArray(liveData.contributors) ? liveData.contributors : [];
+    const alerts: RiskAlert[] = Array.isArray(liveData.alerts) ? liveData.alerts : [];
+    const sideAlerts: SideAlert[] = Array.isArray(liveData.sideAlerts) ? liveData.sideAlerts : [];
 
     // React to global search changes
     useEffect(() => {
