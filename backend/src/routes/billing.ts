@@ -126,6 +126,39 @@ export function createBillingRouter(service: BillingService = new BillingService
         ]);
     });
 
+    router.get('/transactions', async (req: Request, res: Response) => {
+        try {
+            if (!req.organizationId) {
+                res.status(401).json({ error: 'Authentication required' });
+                return;
+            }
+            const page = Math.max(1, Number.parseInt(String(req.query.page ?? '1'), 10) || 1);
+            const pageSize = Math.min(50, Math.max(1, Number.parseInt(String(req.query.pageSize ?? '10'), 10) || 10));
+            const invoices = await service.listInvoices(req.organizationId);
+            const items = invoices
+                .filter((inv: any) => inv?.type !== 'internal_test')
+                .map((inv: any) => ({
+                    id: inv.id,
+                    date: inv.issuedAt || inv.createdAt,
+                    plan: inv.plan || 'pro',
+                    amountPaise: Math.round(Number(inv.totalAmountInr || inv.totalAmount || 0) * 100),
+                    status: 'success',
+                    paymentId: inv.razorpayPaymentId || null,
+                    orderId: inv.razorpayOrderId || null,
+                    type: 'subscription',
+                }));
+            const start = (page - 1) * pageSize;
+            res.json({
+                items: items.slice(start, start + pageSize),
+                page,
+                pageSize,
+                total: items.length,
+            });
+        } catch (err) {
+            handleError(res, err);
+        }
+    });
+
     return router;
 }
 
