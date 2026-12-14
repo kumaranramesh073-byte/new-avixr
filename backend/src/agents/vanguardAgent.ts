@@ -80,8 +80,17 @@ ${blackrockOutput.ripple_effects.map((e, i) => `  ${i + 1}. ${e}`).join('\n')}
 
 Now provide your Vanguard long-term stability assessment. Ground the team. Separate signal from noise. Give durable execution steps.`;
 
-    const raw = await callGroq(VANGUARD_SYSTEM, userPrompt, 1200);
-    const parsed = parseJSON<VanguardOutput | null>(raw, null as unknown as VanguardOutput);
+    let raw = await callGroq(VANGUARD_SYSTEM, userPrompt, 1200);
+    let parsed = parseJSON<VanguardOutput | null>(raw, null as unknown as VanguardOutput);
+    if (!parsed || typeof parsed.stability_score !== 'number') {
+        console.warn('[Vanguard Agent] First attempt returned invalid/empty JSON; retrying once...');
+        raw = await callGroq(
+            VANGUARD_SYSTEM,
+            `${userPrompt}\n\nIMPORTANT: Return ONLY a valid JSON object matching the schema. No markdown or prose.`,
+            1200,
+        );
+        parsed = parseJSON<VanguardOutput | null>(raw, null as unknown as VanguardOutput);
+    }
     if (!parsed || typeof parsed.stability_score !== 'number') {
         throw new Error('Vanguard Agent returned invalid or empty JSON response');
     }

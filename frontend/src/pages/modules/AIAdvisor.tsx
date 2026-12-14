@@ -276,13 +276,9 @@ function DecisionSimulationComparison({ scenarios }: { scenarios: DecisionScenar
 function AIAdvisorCharts(charts: Record<string, any>) {
     const priorityMatrix = charts.priority_matrix || [];
     const crossModuleConflicts = charts.cross_module_conflicts || [];
-    const agentStatus: Array<{ name: string; category: string; confidence: number }> = charts.agent_status || [
-        { name: 'Supply Chain Agent', category: 'Supply Chain', confidence: 87 },
-        { name: 'Finance Agent',      category: 'Finance',      confidence: 92 },
-        { name: 'Legal Agent',        category: 'Legal',        confidence: 85 },
-        { name: 'Geopolitical Agent', category: 'Geo',          confidence: 79 },
-        { name: 'Sustainability Agent', category: 'Sustainability', confidence: 88 },
-    ];
+    const agentStatus: Array<{ name: string; category: string; confidence: number }> = Array.isArray(charts.agent_status)
+        ? charts.agent_status
+        : [];
     const decisionScenarios: DecisionScenario[] = charts.decision_comparison || [
         { name: 'Do Nothing',        revenue_impact: '-12%', risk_index: 72, market_share: '-5%',    status: 'not_recommended', note: 'Status quo accelerates market share erosion and cash burn' },
         { name: 'Diversify Supply',  revenue_impact: '+4%',  risk_index: 50, market_share: 'Stable', status: 'recommended',     note: 'Reduces single-supplier dependency, stabilises margins' },

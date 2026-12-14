@@ -128,11 +128,18 @@ competitorsRouter.post('/discover', async (req: Request, res: Response) => {
 
   try {
     const customQuery = typeof req.body?.query === 'string' ? req.body.query.trim() : undefined;
-    const result = await discoverPublicCompetitors(auth.organizationId, auth.userId, customQuery);
+    const timeoutMs = 12_000;
+    const result = await Promise.race([
+      discoverPublicCompetitors(auth.organizationId, auth.userId, customQuery),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Competitor discovery timed out after 12s. Please try again or add competitors manually.')), timeoutMs)
+      ),
+    ]);
     res.json(result);
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Competitor discovery failed';
-    res.status(500).json({ error: message });
+    const status = message.includes('timed out') ? 504 : 500;
+    res.status(status).json({ error: message });
   }
 });
 

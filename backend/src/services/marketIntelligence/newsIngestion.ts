@@ -151,8 +151,12 @@ export class GdeltNewsAdapter implements NewsProviderAdapter {
         nextCursor?: Record<string, unknown>;
     }> {
         const maxRecords = Math.min(100, Math.max(1, req.pageSize ?? 25));
+        const sanitizedQuery = req.query
+            .replace(/[-_/.,:;!?()[\]{}"']+/g, ' ')
+            .replace(/\s+/g, ' ')
+            .trim();
         const params = new URLSearchParams({
-            query: `${req.query} sourcelang:english`,
+            query: `${sanitizedQuery || 'business'} sourcelang:english`,
             mode: 'ArtList',
             format: 'json',
             maxrecords: String(maxRecords),
