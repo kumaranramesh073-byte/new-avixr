@@ -6,51 +6,22 @@ import AgentReportPanel from '../../components/dashboard/AgentReportPanel';
 import DashboardHeader from '../../components/layout/DashboardHeader';
 import { Shield } from 'lucide-react';
 
-const riskBars = [35, 42, 28, 50, 62, 55, 48, 72, 65, 58, 80, 75, 68, 45, 52, 38, 60, 70, 42, 55, 65, 78, 50, 85, 72, 60, 48, 55, 90, 82];
-
-const cmmsAssets = [
-    { id: 'ASST-101', name: 'ESP-1 Motor', status: 'Healthy', healthScore: 92, lastMaint: '20 Feb 2026' },
-    { id: 'ASST-102', name: 'ESP-1 Pump', status: 'Warning', healthScore: 68, lastMaint: '15 Jan 2026' },
-    { id: 'ASST-103', name: 'ESP-1 Cable', status: 'Healthy', healthScore: 95, lastMaint: '10 Feb 2026' },
-];
-
-const assetModels = [
-    { name: 'Motor Reliability Model', version: 'v2.4', type: 'LSTM-RNN', accuracy: '98.2%', lastRetrained: '01 Feb 2026' },
-    { name: 'Discharge Pressure Predictor', version: 'v1.1', type: 'Random Forest', accuracy: '94.5%', lastRetrained: '20 Jan 2026' },
-];
-
-const sensorHealth = [
-    { sensor: 'DIA101', type: 'Pressure', value: '284.07 PSI', status: 'Online', signal: 'Strong' },
-    { sensor: 'DT7201', type: 'Temperature', value: '155.48 °F', status: 'Online', signal: 'Good' },
-    { sensor: 'SIA022', type: 'Voltage', value: '4264.91 V', status: 'Degraded', signal: 'Low' },
-];
-
-const contribs = [
-    { feature: 'DT7201', desc: 'ESP-1 Motor Temperature', contrib: 67, value: '155.48', unit: '°F' },
-    { feature: 'SIA022', desc: 'ESP-1 Downhole Units', contrib: 25, value: '4264.91', unit: 'V' },
-    { feature: 'DIA021', desc: 'ESP-1 Discharge Pressure', contrib: 10, value: '284.07', unit: 'PSI' },
-];
-
-const alerts = [
-    { id: 'Motor Alert: 0dda87', score: 3, risk: 'LOW', date: '24/02/2026', status: 'Open' },
-    { id: 'Motor Alert: Nd2aa', score: 3, risk: 'LOW', date: '21/02/2026', status: 'Open' },
-    { id: 'Motor Alert: 3449b8', score: 5, risk: 'MEDIUM', date: '20/02/2026', status: 'Open' },
-    { id: 'Motor Alert: 8bd2a1', score: 8, risk: 'HIGH', date: '19/02/2026', status: 'Open' },
-];
-
-const sideAlerts = [
-    { id: 'd72b15', model: 'ESP-1 Reliability Model', risk: 22, date: '25/02/2026' },
-    { id: '7bbf0c', model: 'Generator Reliability', risk: 18, date: '25/02/2026' },
-    { id: '31fb77', model: 'Motor Reliability', risk: 15, date: '24/02/2026' },
-    { id: '0b4720', model: 'Pump Reliability', risk: 0, date: '24/02/2026' },
-];
-
 const TABS = ['Overview', 'CMMS Assets', 'Asset Models', 'Reliability Risk Score', 'Asset Alerts', 'Sensor Health', 'Events'];
 
 export default function ReliabilityDashboard() {
     const [activeTab, setActiveTab] = useState('Reliability Risk Score');
-    const { globalSearch, setGlobalSearch } = useSessionStore();
+    const { globalSearch } = useSessionStore();
     const report = useAgentReport('RiskSynthesis');
+
+    // Derive live metrics/alerts from RiskSynthesis agent report (no static mock arrays)
+    const liveData: any = report.data || {};
+    const riskBars: number[] = Array.isArray(liveData.riskTrend) ? liveData.riskTrend : [];
+    const cmmsAssets: any[] = Array.isArray(liveData.assets) ? liveData.assets : [];
+    const assetModels: any[] = Array.isArray(liveData.models) ? liveData.models : [];
+    const sensorHealth: any[] = Array.isArray(liveData.sensors) ? liveData.sensors : [];
+    const contribs: any[] = Array.isArray(liveData.contributors) ? liveData.contributors : [];
+    const alerts: any[] = Array.isArray(liveData.alerts) ? liveData.alerts : [];
+    const sideAlerts: any[] = Array.isArray(liveData.sideAlerts) ? liveData.sideAlerts : [];
 
     // React to global search changes
     useEffect(() => {
