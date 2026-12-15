@@ -197,6 +197,27 @@ async function exportToPDF(data: SimulationResponse) {
     const lines = pdf.splitTextToSize(`"${data.bloomberg_output.headline}"`, PW - MARGIN * 2);
     pdf.text(lines, MARGIN, 118);
 
+    // Executive Summary card to eliminate cover-page whitespace
+    pdf.setFillColor(30, 41, 59);
+    pdf.roundedRect(MARGIN, 142, PW - MARGIN * 2, 76, 4, 4, 'F');
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(10);
+    pdf.setTextColor(255, 255, 255);
+    pdf.text('EXECUTIVE SIMULATION SUMMARY', MARGIN + 6, 152);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9);
+    pdf.setTextColor(203, 213, 225);
+    const summaryRows = [
+        `Risk Category: ${data.blackrock_output.risk_category ?? 'N/A'}`,
+        `Vanguard Outlook: ${data.vanguard_output.long_term_outlook ? data.vanguard_output.long_term_outlook.slice(0, 72) : 'N/A'}`,
+        `Competitors Tracked: ${data.ecosystem_output.competitors?.length ?? 0} | Suppliers: ${data.ecosystem_output.suppliers?.length ?? 0}`,
+        `Strategic Actions: ${data.vanguard_output.actions?.length ?? 0}`,
+        `Generated: ${new Date(data.generated_at).toLocaleDateString()}`,
+    ];
+    summaryRows.forEach((row, idx) => {
+        pdf.text(row, MARGIN + 6, 164 + idx * 9, { maxWidth: PW - MARGIN * 2 - 12 });
+    });
+
     // Powered-by line
     pdf.setFontSize(8);
     pdf.setTextColor(71, 85, 105);
@@ -213,6 +234,14 @@ async function exportToPDF(data: SimulationResponse) {
     for (const id of sectionIds) {
         const el = document.getElementById(id);
         if (!el) continue;
+
+        el.scrollIntoView({ behavior: 'instant' as ScrollBehavior, block: 'start' });
+        // Wait for async Mermaid diagrams & Recharts SVGs to finish rendering (bounded 1.5s max)
+        for (let attempt = 0; attempt < 10; attempt++) {
+            const stillRendering = el.textContent?.includes('Rendering diagram...');
+            if (!stillRendering && attempt >= 1) break;
+            await new Promise(r => setTimeout(r, 150));
+        }
 
         const canvas = await html2canvas(el, {
             scale: 2,
