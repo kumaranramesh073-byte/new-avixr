@@ -7,7 +7,8 @@ import { Presentation, Download, RefreshCw, CheckCircle2, AlertTriangle, FileTex
 import { useAuthStore } from '../../store/authStore';
 import { getAuthHeaders } from '../../lib/authHeaders';
 
-const API_BASE = import.meta.env.VITE_API_BASE || 'http://127.0.0.1:3100';
+const RAW_API_BASE = (import.meta.env.VITE_API_BASE || 'http://127.0.0.1:3100/api').replace(/\/+$/, '');
+const API_BASE = RAW_API_BASE.endsWith('/api') ? RAW_API_BASE : `${RAW_API_BASE}/api`;
 
 interface ReportModuleItem {
     key: string;
@@ -32,7 +33,7 @@ export default function ExecutiveReports() {
         setErrorMsg(null);
         try {
             const headers = await getAuthHeaders();
-            const res = await fetch(`${API_BASE}/api/sessions/simulations/latest`, { headers });
+            const res = await fetch(`${API_BASE}/sessions/simulations/latest`, { headers });
             if (!res.ok) {
                 setModules([]);
                 setGenerated(false);

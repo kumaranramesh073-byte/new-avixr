@@ -279,23 +279,65 @@ export function computeMorningSimulationMetrics(inputs: {
  * Weights: Confidence 25%, Impact 35%, Urgency 20%, Feasibility 20%.
  * Rank: >= 80 EXECUTE_NOW, 60-79 PLAN_AND_EXECUTE, 40-59 MONITOR_AND_WAIT, <40 DEPRIORITIZE.
  */
-export function computeDecisionComposite(scores: {
+export interface DecisionWeights {
     confidence: number;
     impact: number;
     urgency: number;
     feasibility: number;
-}): { compositeScore: number; rank: DecisionRank } {
+}
+
+/**
+ * Derive normalized decision scoring weights from selected Business DNA goals.
+ * Default baseline when no goals match: 25% confidence, 35% impact, 20% urgency, 20% feasibility.
+ */
+export function computeGoalAdjustedWeights(businessGoals?: string[]): DecisionWeights {
+    let confidence = 0.25;
+    let impact = 0.35;
+    let urgency = 0.20;
+    let feasibility = 0.20;
+
+    if (Array.isArray(businessGoals) && businessGoals.length > 0) {
+        const joined = businessGoals.join(' ').toLowerCase();
+        if (/growth|revenue|expan|market|acqui|scale/.test(joined)) {
+            impact += 0.08;
+            urgency += 0.04;
+        }
+        if (/cost|efficien|operat|risk|margin|profit|stabil|complian/.test(joined)) {
+            feasibility += 0.08;
+            confidence += 0.04;
+        }
+    }
+
+    const total = confidence + impact + urgency + feasibility;
+    return {
+        confidence: confidence / total,
+        impact: impact / total,
+        urgency: urgency / total,
+        feasibility: feasibility / total,
+    };
+}
+
+export function computeDecisionComposite(
+    scores: {
+        confidence: number;
+        impact: number;
+        urgency: number;
+        feasibility: number;
+    },
+    businessGoals?: string[]
+): { compositeScore: number; rank: DecisionRank } {
     const confidence = clampRange(scores.confidence, 0, 100, 'confidence');
     const impact = clampRange(scores.impact, 0, 100, 'impact');
     const urgency = clampRange(scores.urgency, 0, 100, 'urgency');
     const feasibility = clampRange(scores.feasibility, 0, 100, 'feasibility');
+    const weights = computeGoalAdjustedWeights(businessGoals);
 
     const compositeScore = roundTo(
         weightedAverage([
-            { value: confidence, weight: 0.25 },
-            { value: impact, weight: 0.35 },
-            { value: urgency, weight: 0.20 },
-            { value: feasibility, weight: 0.20 },
+            { value: confidence, weight: weights.confidence },
+            { value: impact, weight: weights.impact },
+            { value: urgency, weight: weights.urgency },
+            { value: feasibility, weight: weights.feasibility },
         ]),
         0
     );

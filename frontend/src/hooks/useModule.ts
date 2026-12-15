@@ -28,7 +28,10 @@ function buildParams(dna: any): Record<string, string> | null {
         goals: Array.isArray(dna.goals) ? dna.goals.join(', ') : '',
         companySize: dna.teamSize || '',
         teamSize: dna.teamSize || '',
-        geography: 'Global',
+        annualRevenue: dna.annualRevenue || '',
+        riskTolerance: dna.riskTolerance || '',
+        geography: dna.targetRegion || 'Global',
+        targetRegion: dna.targetRegion || 'Global',
     };
 }
 
@@ -56,7 +59,10 @@ export function useModule(moduleKey: string, extraParams?: Record<string, string
                 body: JSON.stringify({ userParams: merged }),
             });
             clearInterval(iv);
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            if (!res.ok) {
+                const errBody = await res.json().catch(() => null) as { error?: string; upgradeRequired?: boolean } | null;
+                throw new Error(errBody?.error ? `HTTP ${res.status}: ${errBody.error}` : `HTTP ${res.status}`);
+            }
             const out = await res.json() as StandardModuleOutput;
             cache.set(moduleKey, out);
             setData(out);

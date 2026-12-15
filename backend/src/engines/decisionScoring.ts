@@ -38,7 +38,8 @@ export interface DecisionScore {
 export async function scoreDecision(
     query: string,
     agentOutputs: Record<string, unknown>[],
-    simulationSummary: string
+    simulationSummary: string,
+    businessGoals?: string[]
 ): Promise<DecisionScore> {
     console.log(`[Engine] DecisionScoring: Scoring decision quality...`);
 
@@ -114,7 +115,7 @@ Provide exactly 3 strategic recommendations mapped to the specific user query.`,
         impact: parsed.impact.score,
         urgency: parsed.urgency.score,
         feasibility: parsed.feasibility.score,
-    });
+    }, businessGoals);
     parsed.compositeScore = compositeScore;
     parsed.rank = rank;
 

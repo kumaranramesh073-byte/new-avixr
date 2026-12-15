@@ -16,7 +16,7 @@ export default function Settings() {
     const addToast = useToastStore(s => s.addToast);
     const [dnaForm, setDnaForm] = useState(businessDNA || {
         companyName: '', companyWebsite: '', industry: '', companyDescription: '',
-        teamSize: '', goals: [] as string[],
+        teamSize: '', annualRevenue: '', goals: [] as string[], riskTolerance: '', targetRegion: '',
     });
     const [saving, setSaving] = useState(false);
     const [consents, setConsents] = useState<ConsentPreferenceItem[]>([]);
@@ -170,6 +170,36 @@ export default function Settings() {
                                     value={(dnaForm.goals || []).join(', ')}
                                     onChange={e => setDnaForm({ ...dnaForm, goals: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })}
                                     placeholder="Revenue Growth, Cost Reduction"
+                                    className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <label className="text-xs font-semibold text-slate-600">Annual Revenue</label>
+                                <input
+                                    type="text"
+                                    value={(dnaForm as Record<string, any>).annualRevenue || ''}
+                                    onChange={e => setDnaForm({ ...dnaForm, annualRevenue: e.target.value } as typeof dnaForm)}
+                                    placeholder="e.g. $1M - $10M"
+                                    className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <label className="text-xs font-semibold text-slate-600">Risk Tolerance</label>
+                                <input
+                                    type="text"
+                                    value={(dnaForm as Record<string, any>).riskTolerance || ''}
+                                    onChange={e => setDnaForm({ ...dnaForm, riskTolerance: e.target.value } as typeof dnaForm)}
+                                    placeholder="e.g. Moderate, Aggressive, Conservative"
+                                    className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                                />
+                            </div>
+                            <div className="space-y-2">
+                                <label className="text-xs font-semibold text-slate-600">Target Region</label>
+                                <input
+                                    type="text"
+                                    value={(dnaForm as Record<string, any>).targetRegion || ''}
+                                    onChange={e => setDnaForm({ ...dnaForm, targetRegion: e.target.value } as typeof dnaForm)}
+                                    placeholder="e.g. Global, India, North America"
                                     className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                                 />
                             </div>

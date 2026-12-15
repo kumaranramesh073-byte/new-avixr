@@ -360,7 +360,7 @@ sessionsRouter.post('/:id/execute', async (req: Request, res: Response) => {
         // ── Post-Execution Engine Layers ──
         try {
             const simulationResult = await runSimulation(session.query, agentOutputs);
-            const decisionScore = await scoreDecision(session.query, agentOutputs, simulationResult.summary);
+            const decisionScore = await scoreDecision(session.query, agentOutputs, simulationResult.summary, dna?.goals);
 
             // Persist orchestrated simulation record
             const simInsert: Record<string, unknown> = {
