@@ -32,6 +32,7 @@ import { documentsRouter } from './routes/documents.js';
 import { marketIntelligenceRouter } from './routes/marketIntelligence.js';
 import billingRouter from './routes/billing.js';
 import notificationsRouter from './routes/notifications.js';
+import { accuracyRouter } from './routes/accuracy.js';
 import { startCompetitorMonitor, stopCompetitorMonitor } from './services/competitorMonitor.js';
 import path from 'path';
 import fs from 'fs';
@@ -107,6 +108,7 @@ app.use('/api/documents', requireAuth, documentsRouter);
 app.use('/api/market-intelligence', requireAuth, marketIntelligenceRouter);
 app.use('/api/billing', requireAuth, billingRouter);
 app.use('/api/notifications', requireAuth, notificationsRouter);
+app.use('/api/accuracy', requireAuth, accuracyRouter);
 
 // ─── SPA Fallback ────────────────────────────────────────────────────────────
 
