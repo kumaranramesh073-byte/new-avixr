@@ -83,7 +83,7 @@ export default function TopBar() {
             <header className="qs-topbar relative z-30 flex h-12 shrink-0 items-center gap-2 px-4">
                 <SidebarTrigger className="-ml-1" />
                 <Separator orientation="vertical" className="mx-2 h-4" />
-                <h1 className="text-sm font-semibold tracking-tight text-foreground">{pageTitle}</h1>
+                <h1 className="text-xs sm:text-sm font-semibold tracking-tight text-foreground whitespace-nowrap shrink-0">{pageTitle}</h1>
 
                 <div className="ml-auto flex items-center gap-2">
                     <DropdownMenu>
