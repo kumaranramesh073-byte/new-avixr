@@ -1,36 +1,69 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import jsPDF from 'jspdf';
 import html2canvas from 'html2canvas';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Presentation, Download, RefreshCw, CheckCircle2, AlertTriangle, FileText } from 'lucide-react';
 import { useAuthStore } from '../../store/authStore';
+import { getAuthHeaders } from '../../lib/authHeaders';
 
-// Mock data to simulate the aggregated state of all agents if they haven't been run yet
-const MOCK_MODULES = [
-    { key: 'advisor', name: 'AI Advisor', status: 'optimal', score: 88, alert: 'Strategic misalignment resolved', trend: 'up' },
-    { key: 'twin', name: 'Digital Twin', status: 'warning', score: 68, alert: 'Engineering bottleneck detected', trend: 'down' },
-    { key: 'forecasting', name: 'Forecasting', status: 'optimal', score: 82, alert: 'Revenue on track (+11%)', trend: 'up' },
-    { key: 'risk', name: 'Risk Center', status: 'warning', score: 58, alert: 'Supply chain disruption risk', trend: 'down' },
-    { key: 'market', name: 'Market Intel', status: 'optimal', score: 75, alert: 'Whitespace identified', trend: 'up' },
-    { key: 'competitor', name: 'Competitors', status: 'warning', score: 65, alert: 'Rival freemium launch', trend: 'down' },
-    { key: 'finance', name: 'Finance Engine', status: 'optimal', score: 88, alert: 'EBITDA protected', trend: 'up' },
-    { key: 'sentiment', name: 'Sentiment', status: 'optimal', score: 85, alert: 'NPS stable', trend: 'flat' },
-];
+const API_BASE = import.meta.env.VITE_API_BASE || 'http://127.0.0.1:3100';
+
+interface ReportModuleItem {
+    key: string;
+    name: string;
+    status: 'optimal' | 'warning';
+    score: number;
+    alert: string;
+    trend: 'up' | 'down' | 'flat';
+}
 
 export default function ExecutiveReports() {
     const businessDNA = useAuthStore(s => s.businessDNA);
     const [generating, setGenerating] = useState(false);
     const [generated, setGenerated] = useState(false);
     const [downloading, setDownloading] = useState(false);
+    const [modules, setModules] = useState<ReportModuleItem[]>([]);
+    const [errorMsg, setErrorMsg] = useState<string | null>(null);
     const reportRef = useRef<HTMLDivElement>(null);
 
-    const handleGenerate = () => {
+    const loadLatestSimulation = async () => {
         setGenerating(true);
-        setTimeout(() => {
-            setGenerating(false);
+        setErrorMsg(null);
+        try {
+            const headers = await getAuthHeaders();
+            const res = await fetch(`${API_BASE}/api/sessions/simulations/latest`, { headers });
+            if (!res.ok) {
+                setModules([]);
+                setGenerated(false);
+                setErrorMsg(res.status === 404 ? 'No completed simulation found yet. Run an OCT Simulation first.' : `Failed to load latest simulation (HTTP ${res.status})`);
+                return;
+            }
+            const sim = await res.json();
+            const rpn = Number(sim?.blackrock_output?.rpn ?? 0);
+            const stability = Number(sim?.vanguard_output?.stability_score ?? 0);
+            const market = Number(sim?.market_score ?? 0);
+            const threat = Number(sim?.competitor_threat ?? 0);
+            setModules([
+                { key: 'market', name: 'Market Intel', status: market >= 60 ? 'optimal' : 'warning', score: market, alert: sim?.bloomberg_output?.headline || 'Market velocity assessed', trend: market >= 60 ? 'up' : 'down' },
+                { key: 'risk', name: 'Risk Center', status: rpn <= 50 ? 'optimal' : 'warning', score: Math.max(0, 100 - rpn), alert: `RPN ${rpn}/100 (${sim?.blackrock_output?.risk_category || 'Assessed'})`, trend: rpn <= 50 ? 'up' : 'down' },
+                { key: 'advisor', name: 'Vanguard Strategy', status: stability >= 60 ? 'optimal' : 'warning', score: stability, alert: sim?.vanguard_output?.long_term_outlook || 'Strategic outlook computed', trend: stability >= 60 ? 'up' : 'down' },
+                { key: 'competitor', name: 'Competitors', status: threat <= 60 ? 'optimal' : 'warning', score: Math.max(0, 100 - threat), alert: `Competitor threat ${threat}/100`, trend: threat <= 60 ? 'flat' : 'down' },
+            ]);
             setGenerated(true);
-        }, 2500);
+        } catch (err) {
+            setErrorMsg(err instanceof Error ? err.message : 'Failed to load latest simulation');
+        } finally {
+            setGenerating(false);
+        }
+    };
+
+    useEffect(() => {
+        void loadLatestSimulation();
+    }, []);
+
+    const handleGenerate = () => {
+        void loadLatestSimulation();
     };
 
     const handleDownloadPDF = async () => {
@@ -140,7 +173,8 @@ export default function ExecutiveReports() {
                 <h2 className="mt-8 text-lg font-bold tracking-tight">Module Status Matrix</h2>
                 
                 <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-4">
-                    {MOCK_MODULES.map(mod => (
+                    {errorMsg && <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">{errorMsg}</div>}
+                    {modules.map(mod => (
                         <Card key={mod.key} className={mod.status === 'warning' ? 'border-amber-200 bg-amber-50/30' : ''}>
                             <CardHeader className="pb-2">
                                 <div className="flex items-center justify-between">
