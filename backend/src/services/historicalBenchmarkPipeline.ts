@@ -229,7 +229,6 @@ export class HistoricalBenchmarkPipeline {
                     providerName: 'SEC EDGAR',
                     retrievalStatus: 'retrieved',
                     verificationOrigin: 'primary_source',
-                    freshnessStatus: 'fresh',
                 },
             });
         }
