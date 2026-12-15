@@ -15,9 +15,24 @@ export interface BusinessDNA {
     industry: string;
     teamSize: string;
     goals: string[];
+    annualRevenue?: string;
+    riskTolerance?: string;
+    targetRegion?: string;
+    customerType?: string;
+    monthlyRevenue?: string;
+    monthlyBurn?: string;
+    growthRate?: string;
+    aiFocus?: string;
     isActive?: boolean;
     createdAt?: string;
     updatedAt?: string;
+}
+
+const BASE_DNA_COLS = 'id, user_id, company_name, company_website, company_description, industry, team_size, goals, is_active, created_at, updated_at';
+const FULL_DNA_COLS = `${BASE_DNA_COLS}, annual_revenue, risk_tolerance, target_region, customer_type, monthly_revenue, monthly_burn, growth_rate, ai_focus`;
+
+function isMissingColumnError(err: { code?: string; message?: string } | null | undefined): boolean {
+    return Boolean(err && (err.code === 'PGRST204' || err.code === '42703' || /column .* does not exist/i.test(err.message || '')));
 }
 
 function asStringArray(v: unknown): string[] {
@@ -47,6 +62,14 @@ function rowToDNA(row: Record<string, any>): BusinessDNA {
         industry: asString(row.industry),
         teamSize: asString(row.team_size),
         goals: asStringArray(row.goals),
+        annualRevenue: asString(row.annual_revenue),
+        riskTolerance: asString(row.risk_tolerance),
+        targetRegion: asString(row.target_region),
+        customerType: asString(row.customer_type),
+        monthlyRevenue: asString(row.monthly_revenue),
+        monthlyBurn: asString(row.monthly_burn),
+        growthRate: asString(row.growth_rate),
+        aiFocus: asString(row.ai_focus),
         isActive: typeof row.is_active === 'boolean' ? row.is_active : undefined,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
@@ -54,14 +77,27 @@ function rowToDNA(row: Record<string, any>): BusinessDNA {
 }
 
 export async function loadActiveBusinessDNA(userId: string): Promise<BusinessDNA | null> {
-    const { data, error } = await supabaseAdmin
+    let { data, error } = await supabaseAdmin
         .from('business_dna_profiles')
-        .select('id, user_id, company_name, company_website, company_description, industry, team_size, goals, updated_at')
+        .select(FULL_DNA_COLS)
         .eq('user_id', userId)
         .eq('is_active', true)
         .order('updated_at', { ascending: false })
         .limit(1)
         .maybeSingle();
+
+    if (isMissingColumnError(error)) {
+        const fb = await supabaseAdmin
+            .from('business_dna_profiles')
+            .select(BASE_DNA_COLS)
+            .eq('user_id', userId)
+            .eq('is_active', true)
+            .order('updated_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+        data = fb.data as typeof data;
+        error = fb.error;
+    }
 
     if (error) {
         console.error('[DNA] Failed to load active DNA:', error.message);
@@ -111,7 +147,7 @@ export async function saveActiveBusinessDNA(
         }
     }
 
-    const dnaPayload = {
+    const basePayload = {
         user_id: userId,
         company_name: companyName,
         company_website: normalizeWebsite(input.companyWebsite),
@@ -123,11 +159,33 @@ export async function saveActiveBusinessDNA(
         updated_at: now,
     };
 
-    const { data, error } = await supabaseAdmin
+    const fullPayload = {
+        ...basePayload,
+        annual_revenue: asString(input.annualRevenue).trim() || null,
+        risk_tolerance: asString(input.riskTolerance).trim() || null,
+        target_region: asString(input.targetRegion).trim() || null,
+        customer_type: asString(input.customerType).trim() || null,
+        monthly_revenue: asString(input.monthlyRevenue).trim() || null,
+        monthly_burn: asString(input.monthlyBurn).trim() || null,
+        growth_rate: asString(input.growthRate).trim() || null,
+        ai_focus: asString(input.aiFocus).trim() || null,
+    };
+
+    let { data, error } = await supabaseAdmin
         .from('business_dna_profiles')
-        .insert(dnaPayload)
-        .select('id, user_id, company_name, company_website, company_description, industry, team_size, goals, is_active, created_at, updated_at')
+        .insert(fullPayload)
+        .select(FULL_DNA_COLS)
         .single();
+
+    if (isMissingColumnError(error)) {
+        const fb = await supabaseAdmin
+            .from('business_dna_profiles')
+            .insert(basePayload)
+            .select(BASE_DNA_COLS)
+            .single();
+        data = fb.data as typeof data;
+        error = fb.error;
+    }
 
     if (error || !data) {
         throw new Error(`Failed to save Business DNA: ${error?.message ?? 'unknown error'}`);

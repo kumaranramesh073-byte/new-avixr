@@ -22,6 +22,14 @@ export interface BusinessDNA {
     industry: string;
     teamSize: string;
     goals: string[];
+    annualRevenue?: string;
+    riskTolerance?: string;
+    targetRegion?: string;
+    customerType?: string;
+    monthlyRevenue?: string;
+    monthlyBurn?: string;
+    growthRate?: string;
+    aiFocus?: string;
 }
 
 interface AuthState {

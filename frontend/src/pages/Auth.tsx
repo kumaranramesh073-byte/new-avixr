@@ -61,8 +61,18 @@ const btn = (extra?: React.CSSProperties): React.CSSProperties => ({
 export default function Auth() {
     const navigate = useNavigate();
     const [searchParams] = useSearchParams();
-    const { login, signup } = useAuthStore();
+    const { login, signup, signInWithGoogle } = useAuthStore();
     const addToast = useToastStore(s => s.addToast);
+
+    const handleGoogleLogin = async () => {
+        setLoading(true);
+        try {
+            await signInWithGoogle();
+        } catch (err: any) {
+            addToast(err?.message || 'Google sign-in failed. Verify Google OAuth provider configuration.', 'error');
+            setLoading(false);
+        }
+    };
 
     const [mode, setMode] = useState<'login' | 'signup' | 'otp' | 'forgot' | 'reset'>(
         searchParams.get('mode') === 'signup' ? 'signup'
@@ -341,6 +351,30 @@ export default function Auth() {
                                     </motion.button>
                                 </div>
                             </form>
+                        )}
+
+                        {/* ── CONTINUE WITH GOOGLE ── */}
+                        {(mode === 'login' || mode === 'signup') && (
+                            <div style={{ marginTop: 16 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+                                    <div style={{ flex: 1, height: 1, background: '#e5e7eb' }} />
+                                    <span style={{ fontSize: 11, fontWeight: 600, color: '#9ca3af', textTransform: 'uppercase' }}>or</span>
+                                    <div style={{ flex: 1, height: 1, background: '#e5e7eb' }} />
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={handleGoogleLogin}
+                                    disabled={loading}
+                                    style={{
+                                        width: '100%', padding: '10px 14px', borderRadius: 10,
+                                        border: '1.5px solid #e5e7eb', background: '#ffffff', color: '#111827',
+                                        fontSize: 13.5, fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer',
+                                        display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, fontFamily: 'inherit',
+                                    }}
+                                >
+                                    <span>Continue with Google</span>
+                                </button>
+                            </div>
                         )}
 
                     </div>
