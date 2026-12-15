@@ -30,3 +30,19 @@ services:
       # Optional: live web search. Leave unset to run on synthesized intelligence.
       - key: PERPLEXITY_API_KEY
         sync: false
+
+  # Optional Render Cron Job for durable Market Intelligence ingestion (disabled until deployed/enabled)
+  - type: cron
+    name: q-simutron-market-intel-cron
+    runtime: node
+    rootDir: backend
+    schedule: "0 * * * *"
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: MARKET_INTEL_RUN_ONCE=true npm run worker:market-intel
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: MARKET_INTEL_ENABLED
+        value: "false"
+      - key: NEWSAPI_KEY
+        sync: false

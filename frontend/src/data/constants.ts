@@ -143,31 +143,26 @@ export const ARCH_SECTIONS: ArchSection[] = [
 // ─── Data Sources ─────────────────────────────────────────────────────────
 
 export const DATA_SOURCES: DataSource[] = [
-    { name: 'Snowflake', type: 'Data Warehouse', records: '0', status: 'Disconnected', health: 0, lastSync: 'Not configured', region: 'Unconfigured' },
-    { name: 'SAP S/4HANA', type: 'ERP System', records: '0', status: 'Disconnected', health: 0, lastSync: 'Not configured', region: 'Unconfigured' },
-    { name: 'Azure Data Lake', type: 'Cloud Storage', records: '0', status: 'Disconnected', health: 0, lastSync: 'Not configured', region: 'Unconfigured' },
-    { name: 'Salesforce CRM', type: 'CRM Platform', records: '0', status: 'Disconnected', health: 0, lastSync: 'Not configured', region: 'Unconfigured' },
-    { name: 'OSI PI Historian', type: 'Time Series', records: '0', status: 'Disconnected', health: 0, lastSync: 'Not configured', region: 'Unconfigured' },
-    { name: 'IBM Maximo', type: 'Asset Mgmt', records: '0', status: 'Disconnected', health: 0, lastSync: 'Not configured', region: 'Unconfigured' },
-    { name: 'Google BigQuery', type: 'Analytics', records: '0', status: 'Disconnected', health: 0, lastSync: 'Not configured', region: 'Unconfigured' },
-    { name: 'Delta Lake', type: 'Data Lakehouse', records: '0', status: 'Disconnected', health: 0, lastSync: 'Not configured', region: 'Unconfigured' },
-    { name: 'Apache Kafka', type: 'Event Streaming', records: '0', status: 'Disconnected', health: 0, lastSync: 'Not configured', region: 'Unconfigured' },
-    { name: 'AWS Redshift', type: 'Data Warehouse', records: '0', status: 'Disconnected', health: 0, lastSync: 'Not configured', region: 'Unconfigured' },
-    { name: 'MongoDB Atlas', type: 'Document Store', records: '0', status: 'Disconnected', health: 0, lastSync: 'Not configured', region: 'Unconfigured' },
-    { name: 'Weaviate', type: 'Vector Database', records: '0', status: 'Disconnected', health: 0, lastSync: 'Not configured', region: 'Unconfigured' },
+    { name: 'Snowflake', type: 'Data Warehouse', sourceType: 'snowflake', records: '0', status: 'Not Configured', health: 0, lastSync: 'Not configured', region: 'Unconfigured', configured: false },
+    { name: 'SAP S/4HANA', type: 'ERP System', sourceType: 'sap', records: '0', status: 'Not Configured', health: 0, lastSync: 'Not configured', region: 'Unconfigured', configured: false },
+    { name: 'Azure Data Lake', type: 'Cloud Storage', sourceType: 'azure', records: '0', status: 'Not Configured', health: 0, lastSync: 'Not configured', region: 'Unconfigured', configured: false },
+    { name: 'Salesforce CRM', type: 'CRM Platform', sourceType: 'salesforce', records: '0', status: 'Not Configured', health: 0, lastSync: 'Not configured', region: 'Unconfigured', configured: false },
+    { name: 'OSI PI Historian', type: 'Time Series', sourceType: 'osi_pi', records: '0', status: 'Not Configured', health: 0, lastSync: 'Not configured', region: 'Unconfigured', configured: false },
+    { name: 'IBM Maximo', type: 'Asset Mgmt', sourceType: 'maximo', records: '0', status: 'Not Configured', health: 0, lastSync: 'Not configured', region: 'Unconfigured', configured: false },
+    { name: 'Google BigQuery', type: 'Analytics', sourceType: 'bigquery', records: '0', status: 'Not Configured', health: 0, lastSync: 'Not configured', region: 'Unconfigured', configured: false },
+    { name: 'Delta Lake', type: 'Data Lakehouse', sourceType: 'deltalake', records: '0', status: 'Not Configured', health: 0, lastSync: 'Not configured', region: 'Unconfigured', configured: false },
+    { name: 'Apache Kafka', type: 'Event Streaming', sourceType: 'kafka', records: '0', status: 'Not Configured', health: 0, lastSync: 'Not configured', region: 'Unconfigured', configured: false },
+    { name: 'AWS Redshift', type: 'Data Warehouse', sourceType: 'redshift', records: '0', status: 'Not Configured', health: 0, lastSync: 'Not configured', region: 'Unconfigured', configured: false },
+    { name: 'MongoDB Atlas', type: 'Document Store', sourceType: 'mongodb', records: '0', status: 'Not Configured', health: 0, lastSync: 'Not configured', region: 'Unconfigured', configured: false },
+    { name: 'Weaviate', type: 'Vector Database', sourceType: 'weaviate', records: '0', status: 'Not Configured', health: 0, lastSync: 'Not configured', region: 'Unconfigured', configured: false },
 ];
 
 // ─── ML Models ────────────────────────────────────────────────────────────
 
 export const MODELS: MLModel[] = [
-    { name: 'Reliability Prediction v3.2', type: 'Classification', accuracy: '94.7%', lastTrained: '2025-01-15', status: 'Production', framework: 'XGBoost + LSTM', version: 'v3.2.1', predictions: '2.3M' },
-    { name: 'Demand Forecasting v2.1', type: 'Time Series', accuracy: '91.3%', lastTrained: '2025-01-20', status: 'Production', framework: 'TFT + Prophet', version: 'v2.1.0', predictions: '890K' },
-    { name: 'Anomaly Detection v4.0', type: 'Unsupervised', accuracy: '97.2%', lastTrained: '2025-02-01', status: 'Production', framework: 'Isolation Forest + AE', version: 'v4.0.3', predictions: '5.1M' },
-    { name: 'NLP Document Classifier', type: 'NLP', accuracy: '89.5%', lastTrained: '2024-12-10', status: 'Staging', framework: 'RoBERTa', version: 'v1.4.0', predictions: '120K' },
-    { name: 'Supply Chain Optimizer', type: 'Optimization', accuracy: '88.9%', lastTrained: '2025-01-28', status: 'Production', framework: 'OR-Tools + QAOA', version: 'v2.0.1', predictions: '340K' },
-    { name: 'Fraud Detection v5.1', type: 'Classification', accuracy: '99.1%', lastTrained: '2025-02-05', status: 'Production', framework: 'GNN (PyG)', version: 'v5.1.2', predictions: '12.6M' },
-    { name: 'Churn Prediction v2.0', type: 'Classification', accuracy: '92.8%', lastTrained: '2025-02-10', status: 'Production', framework: 'LightGBM', version: 'v2.0.0', predictions: '1.5M' },
-    { name: 'Quantum Portfolio Opt', type: 'Optimization', accuracy: '86.4%', lastTrained: '2025-02-12', status: 'Staging', framework: 'VQE (PennyLane)', version: 'v0.9.1', predictions: '25K' },
+    { name: 'Reliability Prediction v3.2', type: 'Classification', accuracy: 'Unverified', lastTrained: 'Catalog', status: 'Staging', framework: 'XGBoost + LSTM', version: 'v3.2.1', predictions: '0' },
+    { name: 'Demand Forecasting v2.1', type: 'Time Series', accuracy: 'Unverified', lastTrained: 'Catalog', status: 'Staging', framework: 'TFT + Prophet', version: 'v2.1.0', predictions: '0' },
+    { name: 'Anomaly Detection v4.0', type: 'Unsupervised', accuracy: 'Unverified', lastTrained: 'Catalog', status: 'Staging', framework: 'Isolation Forest + AE', version: 'v4.0.3', predictions: '0' },
 ];
 
 // ─── Suggestion Queries ───────────────────────────────────────────────────

@@ -117,7 +117,7 @@ export function useSession() {
                         title: s.title,
                         description: s.description,
                         type: s.type || 'text',
-                        dataSource: s.dataSource || 'c3ai',
+                        dataSource: s.dataSource || 'unconfigured',
                         agent: s.agent,
                     })),
                 };

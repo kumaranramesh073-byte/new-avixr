@@ -995,3 +995,31 @@ test('Deployment Readiness: Razorpay TEST MODE startup validation & server route
     assert.ok(sessionsSrc.includes('defaultEntitlementService'), 'sessions.ts must enforce free-simulation entitlement');
     assert.ok(simulateSrc.includes('defaultEntitlementService'), 'simulate.ts must enforce free-simulation entitlement');
 });
+
+test('Migration 013 SQL invariants & released ledger rejection', async () => {
+    const here = path.dirname(fileURLToPath(import.meta.url));
+    const mig013 = fs.readFileSync(
+        path.resolve(here, '../migrations/013_fix_reserve_slot_status.sql'),
+        'utf8'
+    );
+
+    assert.ok(mig013.includes('#variable_conflict use_column'), 'Must preserve #variable_conflict use_column');
+    assert.ok(mig013.includes('FROM public.free_simulation_usage u'), 'Must preserve alias u');
+    assert.ok(mig013.includes('FROM public.free_simulation_ledger l'), 'Must preserve alias l');
+    assert.ok(!/VALUES\s*\([^;]*'reserved'/i.test(mig013), 'Must never insert invalid status reserved');
+    assert.ok(mig013.includes("'in_flight'"), 'Must insert in_flight status');
+    assert.ok(
+        mig013.includes("v_existing_status IN ('in_flight', 'completed')"),
+        'Must only reuse in_flight or completed reservations'
+    );
+    assert.ok(
+        mig013.includes("ELSIF v_existing_status = 'released'"),
+        'Must explicitly deny released ledger reuse'
+    );
+    assert.ok(mig013.includes('SECURITY DEFINER'), 'Must preserve SECURITY DEFINER');
+    assert.ok(mig013.includes('SET search_path = public'), 'Must preserve fixed search_path');
+    assert.ok(
+        mig013.includes('GRANT EXECUTE ON FUNCTION public.reserve_free_simulation_slot(uuid, uuid, text, text, integer) TO service_role'),
+        'Must grant execute strictly to service_role'
+    );
+});

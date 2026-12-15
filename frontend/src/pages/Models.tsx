@@ -24,8 +24,8 @@ export default function Models() {
         const newModel: MLModel = {
             name: formData.get('name') as string,
             type: formData.get('type') as string,
-            accuracy: '98.2%',
-            lastTrained: '2025-02-26',
+            accuracy: 'Unverified',
+            lastTrained: 'Pending live training',
             status: 'Staging',
             framework: formData.get('framework') as string,
             version: 'v1.0.0',
@@ -318,17 +318,17 @@ export default function Models() {
                             </div>
 
                             <div style={{ padding: 40, background: 'var(--qs-gray-50)', position: 'relative', minHeight: 400, display: 'flex', alignItems: 'center', justifyContent: 'space-around' }}>
-                                {/* Fake Lineage Diagram */}
+                                {/* Architectural Lineage Preview (Unconfigured until live source connected) */}
                                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 12 }}>
-                                    <div style={{ padding: 16, background: '#fff', borderRadius: 12, boxShadow: 'var(--shadow-md)', border: '2px solid var(--qs-blue)', width: 140, textAlign: 'center' }}>
-                                        <Database size={24} color="var(--qs-blue)" style={{ marginBottom: 8 }} />
-                                        <div style={{ fontSize: 13, fontWeight: 700 }}>Snowflake</div>
-                                        <div style={{ fontSize: 11, color: 'var(--qs-gray-400)' }}>Data Source</div>
+                                    <div style={{ padding: 16, background: '#fff', borderRadius: 12, boxShadow: 'var(--shadow-md)', border: '2px solid var(--qs-gray-300)', width: 160, textAlign: 'center' }}>
+                                        <Database size={24} color="var(--qs-gray-500)" style={{ marginBottom: 8 }} />
+                                        <div style={{ fontSize: 13, fontWeight: 700 }}>Warehouse Connector</div>
+                                        <div style={{ fontSize: 11, color: 'var(--qs-gray-400)' }}>Not Connected</div>
                                     </div>
-                                    <div style={{ padding: 16, background: '#fff', borderRadius: 12, boxShadow: 'var(--shadow-md)', border: '2px solid var(--qs-green)', width: 140, textAlign: 'center' }}>
-                                        <Zap size={24} color="var(--qs-green)" style={{ marginBottom: 8 }} />
-                                        <div style={{ fontSize: 13, fontWeight: 700 }}>Azure Kafka</div>
-                                        <div style={{ fontSize: 11, color: 'var(--qs-gray-400)' }}>Stream Source</div>
+                                    <div style={{ padding: 16, background: '#fff', borderRadius: 12, boxShadow: 'var(--shadow-md)', border: '2px solid var(--qs-gray-300)', width: 160, textAlign: 'center' }}>
+                                        <Zap size={24} color="var(--qs-gray-500)" style={{ marginBottom: 8 }} />
+                                        <div style={{ fontSize: 13, fontWeight: 700 }}>Event Stream (Kafka)</div>
+                                        <div style={{ fontSize: 11, color: 'var(--qs-gray-400)' }}>Not Connected</div>
                                     </div>
                                 </div>
 
@@ -337,10 +337,10 @@ export default function Models() {
                                 <div style={{ padding: 24, background: 'var(--qs-blue-light)', borderRadius: 16, border: '2px solid var(--qs-blue)', width: 220, textAlign: 'center' }}>
                                     <FlaskConical size={32} color="var(--qs-blue)" style={{ marginBottom: 12 }} />
                                     <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--qs-blue-hover)' }}>Qsimutron Data Fabric</div>
-                                    <div style={{ fontSize: 12, color: 'var(--qs-blue)', opacity: 0.8 }}>Unified Semantic Layer</div>
+                                    <div style={{ fontSize: 12, color: 'var(--qs-blue)', opacity: 0.8 }}>Real Connector Layer</div>
                                     <div style={{ marginTop: 12, display: 'flex', justifyContent: 'center', gap: 8 }}>
-                                        <div className="badge badge-info" style={{ fontSize: 9 }}>Transform</div>
-                                        <div className="badge badge-info" style={{ fontSize: 9 }}>Cleanse</div>
+                                        <div className="badge badge-info" style={{ fontSize: 9 }}>Encrypted Vault</div>
+                                        <div className="badge badge-info" style={{ fontSize: 9 }}>Verified Queries</div>
                                     </div>
                                 </div>
 
@@ -350,14 +350,10 @@ export default function Models() {
                                     <div style={{ padding: 20, background: '#fff', borderRadius: 12, boxShadow: 'var(--shadow-lg)', border: '2px solid var(--qs-gray-900)', width: 240 }}>
                                         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 12 }}>
                                             <Target size={24} />
-                                            <span className="badge badge-success">v3.2</span>
+                                            <span className="badge badge-warning">Staging</span>
                                         </div>
-                                        <div style={{ fontSize: 14, fontWeight: 700 }}>Reliability Model</div>
-                                        <div style={{ fontSize: 11, color: 'var(--qs-green-dark)', fontWeight: 600, marginTop: 4 }}>Deployed: 15 Jan 2025</div>
-                                        <div style={{ marginTop: 12, height: 4, width: '100%', background: 'var(--qs-gray-100)', borderRadius: 2 }}>
-                                            <div style={{ height: '100%', width: '94%', background: 'var(--qs-green)', borderRadius: 2 }} />
-                                        </div>
-                                        <div style={{ fontSize: 10, textAlign: 'right', marginTop: 4, color: 'var(--qs-gray-400)' }}>94.7% F1 Score</div>
+                                        <div style={{ fontSize: 14, fontWeight: 700 }}>Model Registry</div>
+                                        <div style={{ fontSize: 11, color: 'var(--qs-gray-500)', fontWeight: 600, marginTop: 4 }}>Awaiting live connected dataset</div>
                                     </div>
                                 </div>
                             </div>

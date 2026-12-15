@@ -117,7 +117,31 @@ async function run() {
         }
         record('Normal User Denied Admin Endpoints (403)', true, '4/4 endpoints returned 403');
 
-        // 4. Business DNA Persistence (Empty GET -> Create -> GET Retrieve -> Update in place -> Schema Check -> Soft Deactivate)
+        // 4. Smart Business DNA Discovery (Auth/SSRF/Validation) + Persistence (Empty GET -> Create -> GET Retrieve -> Update in place -> Schema Check)
+        const unauthDiscover = await apiFetch('/api/dna/discover', {
+            method: 'POST',
+            body: JSON.stringify({ websiteUrl: 'https://avixr.com' }),
+        });
+        assert.equal(unauthDiscover.status, 401, 'Unauthenticated /api/dna/discover must return 401');
+
+        const ssrfLocal = await apiFetch('/api/dna/discover', {
+            method: 'POST',
+            body: JSON.stringify({ websiteUrl: 'http://127.0.0.1:3100/api/health' }),
+        }, userToken);
+        assert.equal(ssrfLocal.status, 400, 'SSRF localhost URL must be blocked with 400');
+
+        const ssrfMeta = await apiFetch('/api/dna/discover', {
+            method: 'POST',
+            body: JSON.stringify({ websiteUrl: 'http://169.254.169.254/latest/meta-data/' }),
+        }, userToken);
+        assert.equal(ssrfMeta.status, 400, 'SSRF metadata IP must be blocked with 400');
+
+        const badDiscoverUrl = await apiFetch('/api/dna/discover', {
+            method: 'POST',
+            body: JSON.stringify({ websiteUrl: 'javascript:alert(1)' }),
+        }, userToken);
+        assert.equal(badDiscoverUrl.status, 400, 'Invalid URL scheme must return 400');
+
         const getDnaInitial = await apiFetch('/api/dna', {}, userToken);
         assert.equal(getDnaInitial.status, 200);
         assert.equal(getDnaInitial.json.dna, null);
@@ -201,18 +225,195 @@ async function run() {
         assert.equal(sessAfterDel.status, 404);
         record('Sessions Create/Retrieve/Update/Delete Lifecycle', true, `sessionId=${sessionId}`);
 
-        // 6. Data Source Config Persistence (Create -> List -> Delete)
+        // 6. Genuine Enterprise Connector Lifecycle (Catalog -> Unconfigured Check -> Reject Bad Type -> Encrypted Save -> Honest Test Failure -> Zero-Fallback Query -> Delete)
+        const catalogRes = await apiFetch('/api/data-sources/catalog', {}, userToken);
+        assert.equal(catalogRes.status, 200);
+        assert.ok(Array.isArray(catalogRes.json) && catalogRes.json.length >= 12);
+
+        const initialSources = await apiFetch('/api/data-sources', {}, userToken);
+        assert.equal(initialSources.status, 200);
+        assert.ok(initialSources.json.every(s => s.status === 'Not Configured'), 'Unconfigured org sources must report Not Configured');
+
+        const badType = await apiFetch('/api/data-sources', {
+            method: 'POST',
+            body: JSON.stringify({ name: 'Fake Source', type: 'UnknownEngine' }),
+        }, userToken);
+        assert.equal(badType.status, 400);
+
         const dsCreate = await apiFetch('/api/data-sources', {
             method: 'POST',
-            body: JSON.stringify({ name: 'E2E Test Warehouse', type: 'Data Warehouse', region: 'ap-south-1' }),
+            body: JSON.stringify({
+                name: 'E2E PostgreSQL Connector',
+                type: 'SQL Database',
+                sourceType: 'postgres',
+                host: '127.0.0.1',
+                port: 59999,
+                databaseName: 'e2e_db',
+                username: 'e2e_user',
+                credentials: { password: 'E2ESecretPassword!99' },
+                region: 'ap-south-1',
+                testOnSave: true,
+            }),
         }, userToken);
         assert.equal(dsCreate.status, 201);
+        assert.equal(dsCreate.json.status, 'Connection Failed', 'Unreachable DB must NOT be marked Connected');
+        assert.equal(JSON.stringify(dsCreate.json).includes('E2ESecretPassword!99'), false, 'API response must never leak credentials');
         const dsId = dsCreate.json.id;
+
+        const { data: rawDsRow } = await sbAdmin
+            .from('data_source_configs')
+            .select('encrypted_credentials')
+            .eq('id', dsId)
+            .single();
+        assert.equal(rawDsRow?.encrypted_credentials?.alg, 'aes-256-gcm');
+        assert.equal(JSON.stringify(rawDsRow).includes('E2ESecretPassword!99'), false, 'Stored credentials must be AES-256-GCM encrypted');
+
+        const dsTest = await apiFetch(`/api/data-sources/${dsId}/test`, { method: 'POST' }, userToken);
+        assert.equal(dsTest.status, 200);
+        assert.equal(dsTest.json.connected, false);
+        assert.equal(dsTest.json.status, 'Connection Failed');
+
+        const dsQuery = await apiFetch(`/api/data-sources/${dsId}/query`, {
+            method: 'POST',
+            body: JSON.stringify({ query: 'SELECT 1' }),
+        }, userToken);
+        assert.equal(dsQuery.status, 502);
+        assert.equal(dsQuery.json.retrieved, false);
+        assert.deepEqual(dsQuery.json.rows, []);
+
         const dsList = await apiFetch('/api/data-sources', {}, userToken);
         assert.ok(dsList.json.some(d => d.id === dsId));
         const dsDel = await apiFetch(`/api/data-sources/${dsId}`, { method: 'DELETE' }, userToken);
         assert.equal(dsDel.status, 200);
-        record('Data Source Config Create/List/Delete', true, `id=${dsId}`);
+        record('Data Source Connector Lifecycle (Vault + Honest Test + Query Failure + Delete)', true, `id=${dsId}`);
+
+        // 6b. Competitor Intelligence & Early-Warning Radar CRUD + SSRF + Compare + Simulate
+        const compListInit = await apiFetch('/api/competitors', {}, userToken);
+        assert.equal(compListInit.status, 200);
+        assert.equal(compListInit.json.monitorStatus?.status, 'Not Scheduled');
+
+        const ssrfAttempt = await apiFetch('/api/competitors', {
+            method: 'POST',
+            body: JSON.stringify({
+                competitorName: 'SSRF Probe',
+                websiteUrl: 'http://127.0.0.1:3100/api/health',
+                analyzeNow: true,
+            }),
+        }, userToken);
+        assert.equal(ssrfAttempt.status, 400, 'SSRF localhost URL must be rejected with 400');
+
+        const compCreate = await apiFetch('/api/competitors', {
+            method: 'POST',
+            body: JSON.stringify({
+                competitorName: 'E2E Competitor Corp',
+                industry: 'Enterprise Software',
+                competitorType: 'direct',
+                discoverySource: 'manual',
+                analyzeNow: false,
+            }),
+        }, userToken);
+        assert.equal(compCreate.status, 201, `POST /api/competitors failed: ${JSON.stringify(compCreate.json)}`);
+        const compId = compCreate.json.competitor?.id;
+        assert.ok(compId, 'Created competitor must return an id');
+
+        const compCompare = await apiFetch(`/api/competitors/${compId}/compare`, { method: 'POST' }, userToken);
+        assert.equal(compCompare.status, 200);
+        assert.equal(compCompare.json.comparison?.competitorName, 'E2E Competitor Corp');
+        assert.ok(Array.isArray(compCompare.json.comparison?.sections));
+
+        const compSim = await apiFetch(`/api/competitors/${compId}/simulate`, {
+            method: 'POST',
+            body: JSON.stringify({ scenarioType: 'price_cut_20', customDetails: 'E2E check' }),
+        }, userToken);
+        assert.equal(compSim.status, 200);
+        assert.ok(compSim.json.simulation?.scenarioTitle?.includes('E2E Competitor Corp'));
+        assert.ok(Array.isArray(compSim.json.simulation?.assumptions));
+
+        record('Competitor Intelligence CRUD + SSRF + Compare + Simulate', true, `id=${compId}`);
+
+        // 6c. CSV Upload + Private Storage + Consent Gate + Google OAuth Honest Status + Deletion Confirmation
+        const formOk = new FormData();
+        formOk.append('file', new Blob(['region,arr\nNA,150000\nEU,90000\n'], { type: 'text/csv' }), 'e2e_metrics.csv');
+        const upRes = await fetch(`${BACKEND_URL}/api/uploads`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${userToken}` },
+            body: formOk,
+        });
+        const upJson = await upRes.json();
+        assert.equal(upRes.status, 201, `CSV upload failed: ${JSON.stringify(upJson)}`);
+        const uploadId = upJson.file?.id;
+        assert.ok(uploadId);
+        assert.ok(upJson.file.storagePath.startsWith(`${testOrgId}/`), 'Storage path must be org-prefixed');
+        assert.equal(upJson.file.rowCount, 2);
+
+        const formBad = new FormData();
+        formBad.append('file', new Blob([new Uint8Array([0x4d, 0x5a, 0x90, 0x00])], { type: 'text/csv' }), 'evil.csv');
+        const badUpRes = await fetch(`${BACKEND_URL}/api/uploads`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${userToken}` },
+            body: formBad,
+        });
+        assert.equal(badUpRes.status, 400, 'Binary MZ disguised as CSV must be rejected');
+
+        const aiDenied = await apiFetch(`/api/uploads/${uploadId}?purpose=ai`, {}, userToken);
+        assert.equal(aiDenied.status, 403, 'AI access to uploaded file without consent must return 403');
+
+        const signedRes = await apiFetch(`/api/uploads/${uploadId}/download`, {}, userToken);
+        assert.equal(signedRes.status, 200);
+        assert.ok(signedRes.json.signedUrl?.includes('token='));
+
+        const gStatus = await apiFetch('/api/integrations/google/status', {}, userToken);
+        assert.equal(gStatus.status, 200);
+        assert.equal(gStatus.json.configuredOnServer, false);
+        const gAuthUrl = await apiFetch('/api/integrations/google/google_drive/auth-url', { method: 'POST' }, userToken);
+        assert.equal(gAuthUrl.status, 503, 'Unconfigured Google OAuth must return 503 honestly');
+
+        const badDelAll = await apiFetch('/api/account/data', {
+            method: 'DELETE',
+            body: JSON.stringify({ confirmation: 'wrong' }),
+        }, userToken);
+        assert.equal(badDelAll.status, 400, 'DELETE /api/account/data must require exact confirmation');
+
+        record('Connect Private Storage + Upload + Consent Gate + Google Honest Status', true, `uploadId=${uploadId}`);
+
+        // 6d. Razorpay LIVE Backend Security & Pricing Guards (Zero Live Charges)
+        const unauthPlans = await apiFetch('/api/payments/plans', {});
+        assert.equal(unauthPlans.status, 401, 'Unauthenticated /api/payments/plans must return 401');
+
+        const plansRes = await apiFetch('/api/payments/plans', {}, userToken);
+        assert.equal(plansRes.status, 200);
+        assert.equal(plansRes.json.freePlan?.totalAmountPaise, 0);
+        assert.equal(plansRes.json.freePlan?.simulationLimit, 3);
+        const byCode = Object.fromEntries((plansRes.json.plans || []).map(p => [p.code, p.totalAmountPaise]));
+        assert.deepEqual(byCode, {
+            basic_monthly: 149900,
+            plus_monthly: 199900,
+            pro_monthly: 399900,
+            basic_yearly: 1499000,
+            plus_yearly: 1999000,
+            pro_yearly: 3999000,
+        });
+
+        const entRes = await apiFetch('/api/payments/entitlement', {}, userToken);
+        assert.equal(entRes.status, 200);
+        assert.equal(entRes.json.entitlement?.plan, 'Free');
+        assert.equal(entRes.json.entitlement?.freeLimit, 3);
+
+        const tamperedOrder = await apiFetch('/api/payments/create-order', {
+            method: 'POST',
+            body: JSON.stringify({ planCode: 'basic_monthly', expectedAmountPaise: 100 }),
+        }, userToken);
+        assert.equal(tamperedOrder.status, 400, 'Tampered expectedAmountPaise must be rejected 400');
+
+        const invalidWh = await apiFetch('/api/payments/webhook', {
+            method: 'POST',
+            headers: { 'x-razorpay-signature': '00'.repeat(32) },
+            body: JSON.stringify({ event: 'payment.captured' }),
+        });
+        assert.ok(invalidWh.status === 401 || invalidWh.status === 503, `Invalid/unconfigured webhook must reject cleanly (got ${invalidWh.status})`);
+
+        // Cleanup E2E competitor sim record and verify entitlement still works across free limit
+        record('Razorpay Pricing (6 Plans + Free), Entitlement & Webhook Guards (No Live Charge)', true, 'all 6 plans exact paise; 3-free active');
 
         // 7. Direct RLS Verification using authenticated user client (anon key + user JWT)
         const sbUser = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
@@ -247,6 +448,9 @@ async function run() {
 
         const { data: webhooksAsUser } = await sbUser.from('payment_webhook_events').select('id').limit(5);
         assert.equal((webhooksAsUser ?? []).length, 0, 'Standard user must see 0 rows in payment_webhook_events');
+
+        const { data: txAsUser } = await sbUser.from('payment_transactions').select('id').limit(5);
+        assert.equal((txAsUser ?? []).length, 0, 'Standard user must see 0 rows in payment_transactions initially');
 
         const { data: unverifiedNewsAsUser } = await sbUser.from('news_articles').select('id').eq('is_verified', false).limit(5);
         assert.equal((unverifiedNewsAsUser ?? []).length, 0, 'Standard user must not read unverified news via direct RLS');
@@ -286,6 +490,12 @@ async function run() {
             assert.equal((u2CrossRead ?? []).length, 0, 'Secondary user must NOT read primary user DNA via RLS');
             const { data: u2CrossUpd } = await sbUser2.from('business_dna_profiles').update({ company_name: 'Hacked' }).eq('id', dnaId1).select('id');
             assert.equal((u2CrossUpd ?? []).length, 0, 'Secondary user must NOT update primary user DNA via RLS');
+            const { data: u2CrossComp } = await sbUser2.from('competitor_intelligence').select('id').eq('organization_id', testOrgId);
+            assert.equal((u2CrossComp ?? []).length, 0, 'Secondary user must NOT read primary org competitor_intelligence via RLS');
+            const u2ReadUpload = await apiFetch(`/api/uploads/${uploadId}`, {}, u2SignIn.session.access_token);
+            assert.equal(u2ReadUpload.status, 404, 'Secondary org user must NOT access primary org upload');
+            const u2DelUpload = await apiFetch(`/api/uploads/${uploadId}`, { method: 'DELETE' }, u2SignIn.session.access_token);
+            assert.equal(u2DelUpload.status, 404, 'Secondary org user must NOT delete primary org upload');
         } finally {
             await sbAdmin.from('business_dna_profiles').delete().eq('user_id', testUser2Id);
             await sbAdmin.from('user_profiles').delete().eq('id', testUser2Id);
@@ -293,7 +503,12 @@ async function run() {
         }
         record('RLS Isolation Verified (DNA Cross-User + Spoof + Anon + Admin Tables)', true, 'All DNA & admin tables isolated');
 
-        // 7b. DNA Soft-Deactivation via DELETE /api/dna (non-destructive)
+        // 7b. Delete uploaded file (verifies storage object + DB deletion) & DNA Soft-Deactivation
+        const delUploadRes = await apiFetch(`/api/uploads/${uploadId}`, { method: 'DELETE' }, userToken);
+        assert.equal(delUploadRes.status, 200);
+        const getUploadAfterDel = await apiFetch(`/api/uploads/${uploadId}`, {}, userToken);
+        assert.equal(getUploadAfterDel.status, 404);
+
         const delDna = await apiFetch('/api/dna', { method: 'DELETE' }, userToken);
         assert.equal(delDna.status, 200);
         assert.equal(delDna.json.onboardingComplete, false);
@@ -340,6 +555,8 @@ async function run() {
         }
     } finally {
         // Cleanup ONLY the temporary E2E test user & org created by this script
+        await sbAdmin.from('competitor_intelligence').delete().eq('user_id', testUserId);
+        await sbAdmin.from('simulations').delete().eq('user_id', testUserId);
         await sbAdmin.from('agent_logs').delete().eq('user_id', testUserId);
         await sbAdmin.from('business_dna_profiles').delete().eq('user_id', testUserId);
         await sbAdmin.from('sessions').delete().eq('user_id', testUserId);

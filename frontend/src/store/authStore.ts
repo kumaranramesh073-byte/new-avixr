@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { getAuthHeaders } from '../lib/authHeaders';
+import { getAuthHeaders, readStoredSession, clearStoredSession } from '../lib/authHeaders';
 import { getPaymentEntitlementApi, type OrganizationEntitlement } from '../api/client';
 
 export type UserRole = 'admin' | 'superadmin' | 'user';
@@ -110,19 +110,35 @@ export const useAuthStore = create<AuthState>((set) => ({
         Promise.race([
             supabase.auth.getSession(),
             new Promise<{ data: { session: null } }>((resolve) =>
-                setTimeout(() => resolve({ data: { session: null } }), 3000)
+                setTimeout(() => resolve({ data: { session: null } }), 2500)
             ),
         ]).then(async ({ data }) => {
-            const sbUser = data.session?.user;
-            if (!sbUser) {
+            const stored = !data.session ? readStoredSession() : null;
+            const sbUser = data.session?.user ?? stored?.user;
+            const token = data.session?.access_token ?? stored?.accessToken;
+            if (!sbUser || !token) {
                 set({ user: null, businessDNA: null, onboardingComplete: false, entitlement: null, isLoading: false });
                 return;
             }
 
-            const [profile, ent] = await Promise.all([
-                fetchBackendProfile(),
-                getPaymentEntitlementApi().then(r => r.entitlement).catch(() => null),
-            ]);
+            let profile: Awaited<ReturnType<typeof fetchBackendProfile>> = null;
+            try {
+                const res = await fetch(`${API_BASE}/auth/me`, {
+                    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+                    signal: AbortSignal.timeout(8000),
+                });
+                if (res.ok) {
+                    const p = await res.json();
+                    profile = {
+                        role: p.role === 'superadmin' || p.role === 'admin' ? p.role : 'user',
+                        organizationId: p.organizationId,
+                        dna: p.dna ?? null,
+                        onboardingComplete: !!p.onboardingComplete,
+                    };
+                }
+            } catch { /* non-fatal */ }
+
+            const ent = await getPaymentEntitlementApi().then(r => r.entitlement).catch(() => null);
             const dna = profile?.dna ?? null;
             const complete = !!profile?.onboardingComplete;
 
@@ -235,8 +251,12 @@ export const useAuthStore = create<AuthState>((set) => ({
     },
 
     logout: async () => {
-        await supabase.auth.signOut();
-        set({ user: null, businessDNA: null, onboardingComplete: false });
+        clearStoredSession();
+        await Promise.race([
+            supabase.auth.signOut(),
+            new Promise((resolve) => setTimeout(resolve, 1500)),
+        ]).catch(() => {});
+        set({ user: null, businessDNA: null, onboardingComplete: false, entitlement: null });
     },
 
     completeOnboarding: async (dna) => {
