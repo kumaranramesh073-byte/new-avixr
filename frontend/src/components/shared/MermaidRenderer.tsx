@@ -124,6 +124,14 @@ export default function MermaidRenderer({ chart, className }: MermaidRendererPro
         };
     }, [chart, diagramId]);
 
+    if (!chart?.trim()) {
+        return (
+            <div className={`rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-6 text-center text-xs text-slate-500 ${className ?? ''}`}>
+                Data unavailable — no verified supply-chain or flow diagram was generated for this simulation.
+            </div>
+        );
+    }
+
     // Apply responsive styles to the SVG after it's injected
     useEffect(() => {
         if (!svgContent || !wrapperRef.current) return;
