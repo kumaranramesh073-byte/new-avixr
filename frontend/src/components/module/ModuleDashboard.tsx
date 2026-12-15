@@ -7,6 +7,8 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { type ReactNode, useState } from 'react';
+import { isPlanRestrictionError } from '../../lib/planRestriction';
+import { PlanRestrictionBanner } from '../billing/PlanRestrictionBanner';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     RefreshCw, Zap, AlertTriangle, TrendingUp, TrendingDown, Minus,
@@ -533,11 +535,17 @@ export function ModuleDashboard({
             </AnimatePresence>
 
             {error && !loading && (
-                <div className="glass glass-edge m-4 flex items-center gap-3 rounded-2xl border-neon-pink/25 p-4 lg:m-6">
-                    <AlertTriangle size={16} className="text-neon-pink-bright" />
-                    <div><div className="text-sm font-semibold text-neon-pink-bright">Analysis error</div>
-                        <div className="text-xs text-muted-foreground">{error}</div></div>
-                </div>
+                isPlanRestrictionError(error) ? (
+                    <div className="m-4 lg:m-6">
+                        <PlanRestrictionBanner />
+                    </div>
+                ) : (
+                    <div className="glass glass-edge m-4 flex items-center gap-3 rounded-2xl border-neon-pink/25 p-4 lg:m-6">
+                        <AlertTriangle size={16} className="text-neon-pink-bright" />
+                        <div><div className="text-sm font-semibold text-neon-pink-bright">Analysis error</div>
+                            <div className="text-xs text-muted-foreground">{error}</div></div>
+                    </div>
+                )
             )}
 
             {/* Results */}

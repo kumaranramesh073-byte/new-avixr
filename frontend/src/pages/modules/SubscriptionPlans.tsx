@@ -135,8 +135,43 @@ export default function SubscriptionPlans() {
     }, [searchParams, setSearchParams, visiblePlans, checkingOutPlan, handleSubscribe]);
 
     return (
-        <div className="min-h-full bg-white px-6 py-10 text-slate-900">
-            <div className="mx-auto max-w-5xl">
+        <div className="relative min-h-full overflow-hidden bg-white px-6 py-10 text-slate-900">
+            <style>{`
+                @keyframes qsimCubeRotate {
+                    0% { transform: rotateX(-18deg) rotateY(0deg) translateY(0px); }
+                    50% { transform: rotateX(-24deg) rotateY(180deg) translateY(-10px); }
+                    100% { transform: rotateX(-18deg) rotateY(360deg) translateY(0px); }
+                }
+                .qsim-cube-scene { perspective: 900px; }
+                .qsim-cube {
+                    width: 100%; height: 100%; position: relative;
+                    transform-style: preserve-3d;
+                    animation: qsimCubeRotate 18s linear infinite;
+                }
+                .qsim-cube-face {
+                    position: absolute; inset: 0; border-radius: 16px;
+                    border: 1px solid rgba(99, 102, 241, 0.35);
+                    background: linear-gradient(135deg, rgba(37, 99, 235, 0.22), rgba(124, 58, 237, 0.24));
+                    box-shadow: 0 0 36px rgba(59, 130, 246, 0.18), inset 0 0 24px rgba(139, 92, 246, 0.16);
+                    backdrop-filter: blur(2px);
+                }
+            `}</style>
+            <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 z-0 flex items-center justify-center overflow-hidden"
+            >
+                <div className="qsim-cube-scene h-44 w-44 sm:h-64 sm:w-64 opacity-70">
+                    <div className="qsim-cube">
+                        <div className="qsim-cube-face" style={{ transform: 'translateZ(88px)' }} />
+                        <div className="qsim-cube-face" style={{ transform: 'rotateY(180deg) translateZ(88px)' }} />
+                        <div className="qsim-cube-face" style={{ transform: 'rotateY(90deg) translateZ(88px)' }} />
+                        <div className="qsim-cube-face" style={{ transform: 'rotateY(-90deg) translateZ(88px)' }} />
+                        <div className="qsim-cube-face" style={{ transform: 'rotateX(90deg) translateZ(88px)' }} />
+                        <div className="qsim-cube-face" style={{ transform: 'rotateX(-90deg) translateZ(88px)' }} />
+                    </div>
+                </div>
+            </div>
+            <div className="relative z-10 mx-auto max-w-5xl">
                 <div className="text-center">
                     <p className="text-xs font-semibold uppercase tracking-[0.16em] text-blue-600">
                         Plans and payments
