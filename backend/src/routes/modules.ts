@@ -5,6 +5,7 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { Router, type Request, type Response } from 'express';
+import { defaultPlanUsageService, PlanLimitError } from '../services/planUsageService.js';
 import { runModuleAgent, type ModulePersona } from '../agents/moduleAgent.js';
 import { forecastingPersona } from '../agents/personas/forecasting.js';
 import { riskPersona } from '../agents/personas/risk.js';
@@ -63,6 +64,16 @@ modulesRouter.post('/:module/run', async (req: Request, res: Response) => {
 
     const startTime = Date.now();
     const orgPlan = await getOrganizationPlan(organizationId);
+    if (req.params.module === 'twin') {
+        try {
+            defaultPlanUsageService.assertDigitalTwinAccess(orgPlan, 'standard');
+        } catch (err) {
+            if (err instanceof PlanLimitError) {
+                return res.status(403).json({ error: err.message, code: err.code, ...err.details });
+            }
+            throw err;
+        }
+    }
 
     try {
         const output = await runModuleAgent(persona, mergedParams);

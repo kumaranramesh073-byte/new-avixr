@@ -11,6 +11,7 @@ import {
     PaymentServiceError,
 } from '../services/paymentService.js';
 import { defaultEntitlementService } from '../services/simulationEntitlementService.js';
+import { defaultPlanUsageService } from '../services/planUsageService.js';
 
 const defaultPaymentService = createPaymentService();
 
@@ -98,6 +99,18 @@ router.get('/orders/:orderId', async (req: Request, res: Response) => {
             req.params.orderId
         );
         return res.json({ order, requestId });
+    } catch (err) {
+        return handleError(res, requestId, err);
+    }
+});
+
+// GET /api/payments/usage — Current organization plan limits & usage snapshot
+router.get('/usage', async (req: Request, res: Response) => {
+    const requestId = getRequestId(req);
+    try {
+        const entitlement = await entitlementService.getEntitlement(req.organizationId!, req.userId!);
+        const usage = defaultPlanUsageService.getUsageSnapshot(req.organizationId!, entitlement.plan);
+        return res.json({ usage, requestId });
     } catch (err) {
         return handleError(res, requestId, err);
     }
