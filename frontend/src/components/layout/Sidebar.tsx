@@ -84,7 +84,7 @@ export default function Sidebar() {
                         >
                             <img src="/favicon.png" alt="Q-SIMUTRON" className="size-8 rounded-lg object-contain" />
                             <div className="flex flex-col gap-0.5 leading-none">
-                                <span className="font-bold text-sm tracking-tight">Q-SIMUTRON</span>
+                                <span className="font-bold text-sm tracking-tight whitespace-nowrap">Q-SIMUTRON</span>
                                 <span className="text-[10px] text-muted-foreground font-semibold tracking-wide">Stop Guessing. Start Simulating.</span>
                             </div>
                         </SidebarMenuButton>

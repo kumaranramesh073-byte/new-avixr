@@ -83,7 +83,7 @@ export default function AccuracyDashboard() {
                             </div>
                             <div className="rounded-xl border p-4">
                                 <p className="text-xs text-muted-foreground">Verification Status</p>
-                                <p className="mt-1 text-sm font-bold">{evaluation.overall.status}</p>
+                                <p className="mt-1 text-xs sm:text-sm font-bold break-words leading-snug">{evaluation.overall.status}</p>
                             </div>
                         </div>
 
