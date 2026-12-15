@@ -238,7 +238,10 @@ export const useAuthStore = create<AuthState>((set) => ({
             },
         });
         if (error) throw new Error(error.message);
-        if (data.user) {
+        if (data.user && !data.session) {
+            throw new Error('Account created! Please check your email to confirm your account, then sign in.');
+        }
+        if (data.user && data.session) {
             const profile = await fetchBackendProfile();
             set({
                 user: userFromSupabase(data.user, profile?.role, profile?.organizationId),
