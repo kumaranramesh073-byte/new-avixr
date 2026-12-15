@@ -194,12 +194,12 @@ test('roundTo and array helpers reject invalid decimals and non-array inputs', (
     assert.throws(() => safeSum(null as any), /must be an array/);
 });
 
-test('computeDecisionComposite shifts weights and composite score deterministically by business goals', () => {
+test('computeDecisionComposite shifts weights and composite score deterministically across all 8 Business Goals', () => {
     const dims = { confidence: 50, impact: 90, urgency: 85, feasibility: 45 };
-    const growthW = computeGoalAdjustedWeights(['Revenue Growth', 'Market Expansion']);
-    const efficiencyW = computeGoalAdjustedWeights(['Cost Optimization', 'Operational Efficiency']);
-    const growth = computeDecisionComposite(dims, ['Revenue Growth', 'Market Expansion']);
-    const efficiency = computeDecisionComposite(dims, ['Cost Optimization', 'Operational Efficiency']);
+    const growthW = computeGoalAdjustedWeights(['Revenue Growth', 'Expansion Strategy', 'Market Prediction']);
+    const efficiencyW = computeGoalAdjustedWeights(['Cost Reduction', 'Risk Reduction', 'Customer Retention', 'Hiring Optimization', 'Supply Chain']);
+    const growth = computeDecisionComposite(dims, ['Revenue Growth', 'Expansion Strategy', 'Market Prediction']);
+    const efficiency = computeDecisionComposite(dims, ['Cost Reduction', 'Risk Reduction', 'Customer Retention', 'Hiring Optimization', 'Supply Chain']);
     assert.ok(growthW.impact > efficiencyW.impact);
     assert.ok(efficiencyW.feasibility > growthW.feasibility);
     assert.ok(growth.compositeScore > efficiency.compositeScore);

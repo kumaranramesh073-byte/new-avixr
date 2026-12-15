@@ -302,7 +302,7 @@ export function computeGoalAdjustedWeights(businessGoals?: string[]): DecisionWe
             impact += 0.08;
             urgency += 0.04;
         }
-        if (/cost|efficien|operat|risk|margin|profit|stabil|complian/.test(joined)) {
+        if (/cost|efficien|operat|risk|margin|profit|stabil|complian|retention|hiring|supply/.test(joined)) {
             feasibility += 0.08;
             confidence += 0.04;
         }

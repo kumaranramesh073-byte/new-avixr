@@ -232,7 +232,15 @@ export function formatDnaSummary(dna: BusinessDNA | null): string {
         dna.companyWebsite ? `Website: ${dna.companyWebsite}` : '',
         dna.companyDescription ? `Description: ${dna.companyDescription}` : '',
         dna.teamSize ? `Team Size: ${dna.teamSize}` : '',
+        dna.annualRevenue ? `Annual Revenue: ${dna.annualRevenue}` : '',
         dna.goals?.length ? `Goals: ${dna.goals.join(', ')}` : '',
+        dna.riskTolerance ? `Risk: ${dna.riskTolerance}` : '',
+        dna.targetRegion ? `Region: ${dna.targetRegion}` : '',
+        dna.customerType ? `Customer: ${dna.customerType}` : '',
+        dna.monthlyRevenue ? `Monthly Rev: ${dna.monthlyRevenue}` : '',
+        dna.monthlyBurn ? `Monthly Burn: ${dna.monthlyBurn}` : '',
+        dna.growthRate ? `Growth Rate: ${dna.growthRate}` : '',
+        dna.aiFocus ? `AI Focus: ${dna.aiFocus}` : '',
     ].filter(Boolean).join(' | ');
 }
 
@@ -247,9 +255,17 @@ export function dnaToUserParams(dna: BusinessDNA | null, overrides?: Record<stri
         industry: dna.industry,
         companySize: dna.teamSize,
         teamSize: dna.teamSize,
-        geography: 'Global',
+        geography: dna.targetRegion || 'Global',
         priority: dna.goals[0] || 'Growth & Resilience',
         goals: dna.goals.join(', '),
+        ...(dna.annualRevenue ? { annualRevenue: dna.annualRevenue } : {}),
+        ...(dna.riskTolerance ? { riskTolerance: dna.riskTolerance } : {}),
+        ...(dna.targetRegion ? { targetRegion: dna.targetRegion } : {}),
+        ...(dna.customerType ? { customerType: dna.customerType } : {}),
+        ...(dna.monthlyRevenue ? { monthlyRevenue: dna.monthlyRevenue } : {}),
+        ...(dna.monthlyBurn ? { monthlyBurn: dna.monthlyBurn } : {}),
+        ...(dna.growthRate ? { growthRate: dna.growthRate } : {}),
+        ...(dna.aiFocus ? { aiFocus: dna.aiFocus } : {}),
     } : {};
 
     return { ...base, ...(overrides ?? {}) };
