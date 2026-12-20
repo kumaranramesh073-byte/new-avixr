@@ -124,9 +124,30 @@ test('WebSocket enforces organization/user isolation on sessionId (4403 for othe
         const allowed = await connectWs(`ws://127.0.0.1:${port}/ws?sessionId=own-sess&token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEifQ.sig`);
         assert.equal(allowed.firstMessage?.type, 'plan_ready');
         assert.equal(allowed.firstMessage?.sessionId, 'own-sess');
+
+        // Fail-closed: non-existent sessionId must be rejected for non-admins
+        const missing = await connectWs(`ws://127.0.0.1:${port}/ws?sessionId=non-existent-sess&token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEifQ.sig`);
+        assert.equal(missing.code, 4403);
     } finally {
         (supabaseAdmin.auth as any).getUser = origGetUser;
         (supabaseAdmin as any).from = origFrom;
+        wss.close();
+        server.close();
+    }
+});
+
+test('WebSocket rejects unauthorized Origin header with 4403', async () => {
+    const { server, wss, port } = await startTestServer();
+    try {
+        const res = await new Promise<{ code?: number }>((resolve) => {
+            const ws = new WebSocket(`ws://127.0.0.1:${port}/ws?sessionId=own-sess&token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyLTEifQ.sig`, {
+                origin: 'https://evil-attacker.vercel.app',
+            });
+            ws.on('close', (code) => resolve({ code }));
+            ws.on('error', () => resolve({ code: 1006 }));
+        });
+        assert.equal(res.code, 4403);
+    } finally {
         wss.close();
         server.close();
     }

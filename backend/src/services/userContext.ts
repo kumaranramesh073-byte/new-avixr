@@ -199,12 +199,23 @@ export async function loadBusinessDNAHistory(
     limit = 20
 ): Promise<BusinessDNA[]> {
     const safeLimit = Math.min(50, Math.max(1, limit));
-    const { data, error } = await supabaseAdmin
+    let { data, error } = await supabaseAdmin
         .from('business_dna_profiles')
-        .select('id, user_id, company_name, company_website, company_description, industry, team_size, goals, is_active, created_at, updated_at')
+        .select(FULL_DNA_COLS)
         .eq('user_id', userId)
         .order('updated_at', { ascending: false })
         .limit(safeLimit);
+
+    if (isMissingColumnError(error)) {
+        const fb = await supabaseAdmin
+            .from('business_dna_profiles')
+            .select(BASE_DNA_COLS)
+            .eq('user_id', userId)
+            .order('updated_at', { ascending: false })
+            .limit(safeLimit);
+        data = fb.data as typeof data;
+        error = fb.error;
+    }
 
     if (error) {
         throw new Error(`Failed to load Business DNA history: ${error.message}`);
@@ -275,10 +286,10 @@ export async function getOrganizationPlan(organizationId?: string): Promise<stri
     if (!organizationId) return 'Free';
     const { data, error } = await supabaseAdmin
         .from('billing_subscriptions')
-        .select('plan, status')
+        .select('plan, status, current_period_end')
         .eq('organization_id', organizationId)
         .eq('status', 'active')
-        .order('created_at', { ascending: false })
+        .order('updated_at', { ascending: false })
         .limit(1)
         .maybeSingle();
 
@@ -286,7 +297,11 @@ export async function getOrganizationPlan(organizationId?: string): Promise<stri
         console.warn('[Billing] Failed to read billing_subscriptions:', error.message);
         return 'Free';
     }
-    return data?.plan || 'Free';
+    if (!data?.plan) return 'Free';
+    if (data.current_period_end && new Date(data.current_period_end).getTime() <= Date.now()) {
+        return 'Free';
+    }
+    return data.plan;
 }
 
 export async function logAgentActivity(params: {

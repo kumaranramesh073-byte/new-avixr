@@ -85,6 +85,12 @@ function extractZipEntryBuffer(zipBuf: Buffer, targetName: string): Buffer | nul
         if (nameEnd > zipBuf.length) break;
 
         const entryName = zipBuf.subarray(nameStart, nameEnd).toString('utf8');
+        if (entryName.includes('..') || entryName.startsWith('/') || entryName.startsWith('\\') || entryName.includes('\0')) {
+            throw new StructuredDocumentError(
+                'CORRUPTED_OR_ENCRYPTED',
+                'Unsafe archive entry path detected (path traversal blocked).'
+            );
+        }
         const dataStart = nameEnd + extraLen;
         const dataEnd = dataStart + compressedSize;
         if (dataEnd > zipBuf.length) break;

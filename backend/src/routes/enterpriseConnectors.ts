@@ -52,8 +52,8 @@ function handleRouteError(res: Response, err: unknown): void {
         });
         return;
     }
-    const msg = err instanceof Error ? err.message : 'Unexpected enterprise connector error';
-    res.status(500).json({ error: msg, code: 'INTERNAL_ERROR' });
+    console.error('[EnterpriseConnectors] Unhandled error:', err instanceof Error ? err.message : err);
+    res.status(500).json({ error: 'Internal enterprise connector error', code: 'INTERNAL_ERROR' });
 }
 
 function extractTenant(req: Request): TenantContext {

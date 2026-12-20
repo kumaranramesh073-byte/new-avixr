@@ -10,14 +10,17 @@ interface SimAreaChartProps {
     stabilityScore: number;
 }
 
-function generateProjection(base: number, months: number, volatility: number) {
+function generateProjection(base: number, months: number, volatility: number, seedOffset: number) {
     const points = [];
-    let val = base;
+    const safeBase = Number.isFinite(base) ? base : 50;
     const now = new Date();
     for (let i = 0; i < months; i++) {
         const d = new Date(now);
         d.setMonth(now.getMonth() - (months - 1 - i));
-        val = Math.max(5, Math.min(95, val + (Math.random() - 0.48) * volatility));
+        // Deterministic illustrative wave converging to the current simulation score
+        const progress = months > 1 ? i / (months - 1) : 1;
+        const wave = Math.sin((i + seedOffset) * 1.15) * (volatility * (1 - progress * 0.65));
+        const val = Math.max(5, Math.min(95, safeBase + wave));
         points.push({ month: d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' }), value: Math.round(val) });
     }
     return points;
@@ -28,9 +31,9 @@ export function SimAreaChart({ marketScore, competitorThreat, stabilityScore }: 
 
     const months = range === '3m' ? 3 : range === '6m' ? 6 : 12;
 
-    const marketData = React.useMemo(() => generateProjection(marketScore, months, 8), [marketScore, months]);
-    const threatData = React.useMemo(() => generateProjection(competitorThreat, months, 10), [competitorThreat, months]);
-    const stabilityData = React.useMemo(() => generateProjection(stabilityScore, months, 6), [stabilityScore, months]);
+    const marketData = React.useMemo(() => generateProjection(marketScore, months, 8, 1), [marketScore, months]);
+    const threatData = React.useMemo(() => generateProjection(competitorThreat, months, 10, 3), [competitorThreat, months]);
+    const stabilityData = React.useMemo(() => generateProjection(stabilityScore, months, 6, 5), [stabilityScore, months]);
 
     const combined = marketData.map((d, i) => ({
         month: d.month,
@@ -48,8 +51,8 @@ export function SimAreaChart({ marketScore, competitorThreat, stabilityScore }: 
     return (
         <Card className="@container/card">
             <CardHeader>
-                <CardTitle>Simulation Trajectory</CardTitle>
-                <CardDescription>Projected market, threat, and stability curves</CardDescription>
+                <CardTitle>Simulation Trajectory (Illustrative)</CardTitle>
+                <CardDescription>Deterministic illustrative curves anchored to current simulated scores — not verified historical data</CardDescription>
                 <CardAction>
                     <Select value={range} onValueChange={setRange}>
                         <SelectTrigger className="w-32 h-8 text-xs" aria-label="Time range">

@@ -12,7 +12,7 @@
         "worker:market-intel": "node dist/workers/marketIntelligenceWorker.js",
         "build": "tsc",
     "verify:staging": "tsx scripts/verifyStaging.ts",
-        "test": "tsx --test tests/change1.test.ts tests/wsSecurity.test.ts tests/connectors.test.ts tests/dnaDiscovery.test.ts tests/competitorRadar.test.ts tests/connectPrivacy.test.ts tests/razorpayPayments.test.ts tests/accuracyNoFakeData.test.ts tests/math.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts tests/enterpriseConnectorFoundation.test.ts tests/snowflakeConnector.test.ts tests/bigQueryConnector.test.ts tests/deltaLakeConnector.test.ts tests/documentIngestion.test.ts tests/pgvectorRag.test.ts tests/evidenceGrounding.test.ts tests/marketIntelligence.test.ts",
+        "test": "tsx --test tests/change1.test.ts tests/wsSecurity.test.ts tests/connectors.test.ts tests/dnaDiscovery.test.ts tests/competitorRadar.test.ts tests/connectPrivacy.test.ts tests/razorpayPayments.test.ts tests/accuracyNoFakeData.test.ts tests/math.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts tests/enterpriseConnectorFoundation.test.ts tests/snowflakeConnector.test.ts tests/bigQueryConnector.test.ts tests/deltaLakeConnector.test.ts tests/documentIngestion.test.ts tests/pgvectorRag.test.ts tests/evidenceGrounding.test.ts tests/marketIntelligence.test.ts tests/accuracyBenchmark.test.ts tests/billingAndPush.test.ts tests/historicalAccuracyFramework.test.ts tests/historicalBenchmarkPipeline.test.ts tests/planLimits.test.ts tests/predictionCaptureService.test.ts tests/remediationSecurity.test.ts",
         "test:coverage": "node --experimental-test-coverage --import tsx --test tests/math.test.ts tests/accuracyNoFakeData.test.ts tests/competitorRadar.test.ts tests/stage12Coverage.test.ts tests/monteCarlo.test.ts tests/fmea.test.ts tests/criticVerifier.test.ts tests/provenance.test.ts tests/backtesting.test.ts tests/financialApi.test.ts tests/enterpriseConnectorFoundation.test.ts tests/snowflakeConnector.test.ts tests/bigQueryConnector.test.ts tests/deltaLakeConnector.test.ts tests/documentIngestion.test.ts tests/pgvectorRag.test.ts tests/evidenceGrounding.test.ts tests/marketIntelligence.test.ts"
     },
     "dependencies": {
@@ -36,7 +36,7 @@
         "morgan": "^1.10.0",
         "multer": "^2.5.0",
         "openai": "^6.25.0",
-        "pdfjs-dist": "^5.6.205",
+        "pdfjs-dist": "^6.2.108",
         "pg": "^8.19.0",
         "razorpay": "^2.9.8",
         "snowflake-sdk": "^3.4.1",
@@ -57,5 +57,8 @@
         "nodemon": "^3.1.0",
         "tsx": "^4.7.1",
         "typescript": "^5.3.3"
+    },
+    "overrides": {
+        "unzipper": "0.12.5"
     }
 }

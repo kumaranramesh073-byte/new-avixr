@@ -7,6 +7,80 @@
    ═══════════════════════════════════════════════════════════════════════════ */
 
 import { resolvePlanLimits, type DigitalTwinAccess, type PlanLimits } from '../config/planLimits.js';
+import { supabaseAdmin } from '../middleware/auth.js';
+
+export type UsagePeriodType = 'daily_oct' | 'monthly_report';
+
+export interface PersistentPlanUsageStore {
+    getCount(orgId: string, periodType: UsagePeriodType, periodKey: string): Promise<number>;
+    reserveSlot(
+        orgId: string,
+        periodType: UsagePeriodType,
+        periodKey: string,
+        limit: number,
+    ): Promise<{ allowed: boolean; usedCount: number }>;
+    releaseSlot(orgId: string, periodType: UsagePeriodType, periodKey: string): Promise<void>;
+}
+
+function isUsageRpcMissing(err: { code?: string; message?: string } | null | undefined): boolean {
+    if (!err) return false;
+    return (
+        err.code === 'PGRST202' ||
+        err.code === '42P01' ||
+        /could not find the function|relation .* does not exist/i.test(err.message || '')
+    );
+}
+
+export class SupabasePlanUsageStore implements PersistentPlanUsageStore {
+    async getCount(orgId: string, periodType: UsagePeriodType, periodKey: string): Promise<number> {
+        const { data, error } = await supabaseAdmin
+            .from('plan_usage_counters')
+            .select('used_count')
+            .eq('organization_id', orgId)
+            .eq('period_type', periodType)
+            .eq('period_key', periodKey)
+            .maybeSingle();
+        if (error) {
+            if (isUsageRpcMissing(error)) throw new Error('USAGE_STORE_NOT_MIGRATED');
+            throw new Error(`Failed reading plan usage counter: ${error.message}`);
+        }
+        return Number(data?.used_count || 0);
+    }
+
+    async reserveSlot(
+        orgId: string,
+        periodType: UsagePeriodType,
+        periodKey: string,
+        limit: number,
+    ): Promise<{ allowed: boolean; usedCount: number }> {
+        const { data, error } = await supabaseAdmin.rpc('reserve_plan_usage_slot', {
+            p_organization_id: orgId,
+            p_period_type: periodType,
+            p_period_key: periodKey,
+            p_limit: limit,
+        });
+        if (error) {
+            if (isUsageRpcMissing(error)) throw new Error('USAGE_STORE_NOT_MIGRATED');
+            throw new Error(`Failed reserving plan usage slot: ${error.message}`);
+        }
+        const row = Array.isArray(data) ? data[0] : data;
+        return {
+            allowed: Boolean(row?.allowed),
+            usedCount: Number(row?.used_count || 0),
+        };
+    }
+
+    async releaseSlot(orgId: string, periodType: UsagePeriodType, periodKey: string): Promise<void> {
+        const { error } = await supabaseAdmin.rpc('release_plan_usage_slot', {
+            p_organization_id: orgId,
+            p_period_type: periodType,
+            p_period_key: periodKey,
+        });
+        if (error && !isUsageRpcMissing(error)) {
+            console.warn('[PlanUsage] release_plan_usage_slot failed:', error.message);
+        }
+    }
+}
 
 export class PlanLimitError extends Error {
     readonly statusCode = 403;
@@ -167,6 +241,128 @@ export class PlanUsageService {
             );
         }
         return limits;
+    }
+
+    async getUsageSnapshotPersistent(
+        orgId: string,
+        planName?: string | null,
+        store: PersistentPlanUsageStore = new SupabasePlanUsageStore(),
+        now = new Date(),
+        billingAnchorDay = 1,
+    ) {
+        const limits = resolvePlanLimits(planName);
+        const dayKey = this.currentDayKey(now);
+        const monthKey = this.currentMonthKey(now, billingAnchorDay);
+        try {
+            const [octUsed, reportsUsed] = await Promise.all([
+                store.getCount(orgId, 'daily_oct', dayKey),
+                store.getCount(orgId, 'monthly_report', monthKey),
+            ]);
+            return {
+                plan: limits.plan,
+                limits,
+                persistent: true,
+                octSimulations: {
+                    usedToday: octUsed,
+                    dailyLimit: limits.octSimulationsPerDay,
+                    remainingToday: Math.max(0, limits.octSimulationsPerDay - octUsed),
+                    nextResetAt: this.nextMidnightIso(now),
+                },
+                reports: {
+                    usedThisMonth: reportsUsed,
+                    monthlyLimit: limits.reportsPerMonth,
+                    remainingThisMonth: Math.max(0, limits.reportsPerMonth - reportsUsed),
+                },
+                historyRetentionDays: limits.historyRetentionDays,
+                digitalTwinAccess: limits.digitalTwinAccess,
+                supportLevel: limits.supportLevel,
+            };
+        } catch (err) {
+            if (err instanceof Error && err.message === 'USAGE_STORE_NOT_MIGRATED') {
+                return { ...this.getUsageSnapshot(orgId, planName, now, billingAnchorDay), persistent: false };
+            }
+            throw err;
+        }
+    }
+
+    async assertAndReserveOctSlotPersistent(
+        orgId: string,
+        planName?: string | null,
+        store: PersistentPlanUsageStore = new SupabasePlanUsageStore(),
+        now = new Date(),
+    ): Promise<() => Promise<void>> {
+        const limits = resolvePlanLimits(planName);
+        const dayKey = this.currentDayKey(now);
+        try {
+            const res = await store.reserveSlot(orgId, 'daily_oct', dayKey, limits.octSimulationsPerDay);
+            if (!res.allowed) {
+                throw new PlanLimitError(
+                    'OCT_DAILY_LIMIT_REACHED',
+                    `Daily OCT simulation limit reached (${res.usedCount}/${limits.octSimulationsPerDay}) for ${limits.plan} plan.`,
+                    {
+                        currentPlan: limits.plan,
+                        usedToday: res.usedCount,
+                        dailyLimit: limits.octSimulationsPerDay,
+                        remaining: 0,
+                        nextResetAt: this.nextMidnightIso(now),
+                        upgradeRequired: limits.plan !== 'Pro' && limits.plan !== 'Enterprise',
+                    },
+                );
+            }
+            let released = false;
+            return async () => {
+                if (!released) {
+                    released = true;
+                    await store.releaseSlot(orgId, 'daily_oct', dayKey);
+                }
+            };
+        } catch (err) {
+            if (err instanceof Error && err.message === 'USAGE_STORE_NOT_MIGRATED') {
+                const syncRelease = this.assertAndReserveOctSlot(orgId, planName, now);
+                return async () => { syncRelease(); };
+            }
+            throw err;
+        }
+    }
+
+    async assertAndReserveReportSlotPersistent(
+        orgId: string,
+        planName?: string | null,
+        store: PersistentPlanUsageStore = new SupabasePlanUsageStore(),
+        now = new Date(),
+        billingAnchorDay = 1,
+    ): Promise<() => Promise<void>> {
+        const limits = resolvePlanLimits(planName);
+        const monthKey = this.currentMonthKey(now, billingAnchorDay);
+        try {
+            const res = await store.reserveSlot(orgId, 'monthly_report', monthKey, limits.reportsPerMonth);
+            if (!res.allowed) {
+                throw new PlanLimitError(
+                    'MONTHLY_REPORT_LIMIT_REACHED',
+                    `Monthly report limit reached (${res.usedCount}/${limits.reportsPerMonth}) for ${limits.plan} plan.`,
+                    {
+                        currentPlan: limits.plan,
+                        usedThisMonth: res.usedCount,
+                        monthlyLimit: limits.reportsPerMonth,
+                        remaining: 0,
+                        upgradeRequired: limits.plan !== 'Pro' && limits.plan !== 'Enterprise',
+                    },
+                );
+            }
+            let released = false;
+            return async () => {
+                if (!released) {
+                    released = true;
+                    await store.releaseSlot(orgId, 'monthly_report', monthKey);
+                }
+            };
+        } catch (err) {
+            if (err instanceof Error && err.message === 'USAGE_STORE_NOT_MIGRATED') {
+                const syncRelease = this.assertAndReserveReportSlot(orgId, planName, now, billingAnchorDay);
+                return async () => { syncRelease(); };
+            }
+            throw err;
+        }
     }
 
     filterHistoryByRetention<T extends { created_at?: string; createdAt?: string }>(

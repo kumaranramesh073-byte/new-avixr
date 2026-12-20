@@ -1,7 +1,7 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   Q-Simutron — Razorpay TEST MODE Checkout Runner
+   Q-Simutron — Razorpay Checkout Runner
    - Dynamically loads official https://checkout.razorpay.com/v1/checkout.js
-   - Enforces TEST MODE key prefix (rzp_test_*) — rejects Live keys
+   - Validates Razorpay key prefix (rzp_live_* or rzp_test_*)
    - Never activates subscription on frontend success alone; requires
      POST /api/payments/verify + GET /api/payments/entitlement refresh
    ═══════════════════════════════════════════════════════════════════════════ */

@@ -158,6 +158,6 @@ modulesRouter.post('/:module/run', async (req: Request, res: Response) => {
         });
 
         console.error(`[Module:${req.params.module}] Fatal:`, err.message);
-        return res.status(500).json({ error: `Module run failed: ${err.message}` });
+        return res.status(500).json({ error: 'Module execution failed. Please try again.' });
     }
 });

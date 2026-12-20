@@ -19,6 +19,13 @@ const defaultPaymentService = createPaymentService();
 const rateBuckets = new Map<string, number[]>();
 function allowRate(key: string, maxRequests: number, windowMs = 60_000): boolean {
     const now = Date.now();
+    if (rateBuckets.size > 5_000) {
+        for (const [k, timestamps] of rateBuckets) {
+            const active = timestamps.filter(ts => now - ts < windowMs);
+            if (active.length === 0) rateBuckets.delete(k);
+            else rateBuckets.set(k, active);
+        }
+    }
     const hits = (rateBuckets.get(key) || []).filter(ts => now - ts < windowMs);
     if (hits.length >= maxRequests) {
         rateBuckets.set(key, hits);
@@ -109,7 +116,7 @@ router.get('/usage', async (req: Request, res: Response) => {
     const requestId = getRequestId(req);
     try {
         const entitlement = await entitlementService.getEntitlement(req.organizationId!, req.userId!);
-        const usage = defaultPlanUsageService.getUsageSnapshot(req.organizationId!, entitlement.plan);
+        const usage = await defaultPlanUsageService.getUsageSnapshotPersistent(req.organizationId!, entitlement.plan);
         return res.json({ usage, requestId });
     } catch (err) {
         return handleError(res, requestId, err);

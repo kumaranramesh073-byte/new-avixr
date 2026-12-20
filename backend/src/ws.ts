@@ -8,6 +8,14 @@ import { WebSocketServer, WebSocket } from 'ws';
 import type { Server } from 'http';
 import type { StreamEvent, StreamEventType } from './types.js';
 import { verifyBearerToken, supabaseAdmin } from './middleware/auth.js';
+import { config } from './config.js';
+
+const ALLOWED_WS_ORIGINS = new Set<string>([
+    ...config.corsOrigins.filter(o => o !== '*'),
+    'https://q-simutron-liart.vercel.app',
+    'https://qsimutron.avixr.in',
+    'https://new-avixr-frontend.vercel.app',
+]);
 
 const sessionClients = new Map<string, Set<WebSocket>>();
 const globalAdminClients = new Set<WebSocket>();
@@ -17,6 +25,21 @@ export function createWebSocketServer(server: Server): WebSocketServer {
 
     wss.on('connection', async (ws, req) => {
         try {
+            const originHeader = req.headers.origin;
+            if (originHeader) {
+                let parsedOrigin = '';
+                try {
+                    parsedOrigin = new URL(originHeader).origin;
+                } catch {
+                    ws.close(4403, 'Invalid origin');
+                    return;
+                }
+                if (!ALLOWED_WS_ORIGINS.has(parsedOrigin)) {
+                    ws.close(4403, 'Origin not allowed');
+                    return;
+                }
+            }
+
             const url = new URL(req.url ?? '/ws', 'http://localhost');
             let sessionId = url.searchParams.get('sessionId');
 
@@ -46,7 +69,8 @@ export function createWebSocketServer(server: Server): WebSocketServer {
 
                 const owner = sess || feed;
                 const isAdmin = ctx.role === 'admin' || ctx.role === 'superadmin';
-                if (owner && !isAdmin && (owner.user_id !== ctx.userId || owner.organization_id !== ctx.organizationId)) {
+                // Fail-closed: reject non-admin subscriptions to missing or cross-tenant sessions
+                if (!isAdmin && (!owner || owner.user_id !== ctx.userId || owner.organization_id !== ctx.organizationId)) {
                     ws.close(4403, 'Unauthorized session subscription');
                     return;
                 }
