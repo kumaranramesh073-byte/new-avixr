@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useId } from 'react';
 import mermaid from 'mermaid';
+import DOMPurify from 'dompurify';
 
 // Read an app CSS custom property at runtime, with a fallback.
 function cssVar(name: string, fallback: string): string {
@@ -57,6 +58,17 @@ function sanitizeMermaid(raw: string): string {
     return code;
 }
 
+function sanitizeRenderedSvg(rawSvg: string): string {
+    if (typeof window === 'undefined') {
+        return rawSvg;
+    }
+    return DOMPurify.sanitize(rawSvg, {
+        USE_PROFILES: { svg: true, svgFilters: true },
+        FORBID_TAGS: ['script', 'foreignObject', 'iframe', 'object', 'embed'],
+        FORBID_ATTR: ['onload', 'onerror', 'onclick', 'onmouseover', 'onfocus', 'onblur'],
+    });
+}
+
 interface MermaidRendererProps {
     chart: string;
     className?: string;
@@ -100,8 +112,8 @@ export default function MermaidRenderer({ chart, className }: MermaidRendererPro
                         fontFamily: font,
                         fontSize: '13px',
                     },
-                    flowchart: { curve: 'basis', htmlLabels: true, padding: 20 },
-                    securityLevel: 'loose',
+                    flowchart: { curve: 'basis', htmlLabels: false, padding: 20 },
+                    securityLevel: 'strict',
                 });
 
                 const cleanChart = sanitizeMermaid(chart);
@@ -109,7 +121,7 @@ export default function MermaidRenderer({ chart, className }: MermaidRendererPro
                 // Render into a detached element to avoid DOM conflicts with React
                 const { svg } = await mermaid.render(diagramId, cleanChart);
                 if (!cancelled) {
-                    setSvgContent(svg);
+                    setSvgContent(sanitizeRenderedSvg(svg));
                 }
             } catch (err: any) {
                 if (!cancelled) {
@@ -124,15 +136,7 @@ export default function MermaidRenderer({ chart, className }: MermaidRendererPro
         };
     }, [chart, diagramId]);
 
-    if (!chart?.trim()) {
-        return (
-            <div className={`rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-6 text-center text-xs text-slate-500 ${className ?? ''}`}>
-                Data unavailable — no verified supply-chain or flow diagram was generated for this simulation.
-            </div>
-        );
-    }
-
-    // Apply responsive styles to the SVG after it's injected
+    // Apply responsive styles to the SVG after it's injected (must run before any early return)
     useEffect(() => {
         if (!svgContent || !wrapperRef.current) return;
         const svgEl = wrapperRef.current.querySelector('svg');
@@ -144,6 +148,14 @@ export default function MermaidRenderer({ chart, className }: MermaidRendererPro
             svgEl.removeAttribute('height');
         }
     }, [svgContent]);
+
+    if (!chart?.trim()) {
+        return (
+            <div className={`rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-6 text-center text-xs text-slate-500 ${className ?? ''}`}>
+                Data unavailable — no verified supply-chain or flow diagram was generated for this simulation.
+            </div>
+        );
+    }
 
     if (error) {
         return (

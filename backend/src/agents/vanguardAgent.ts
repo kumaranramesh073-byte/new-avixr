@@ -80,18 +80,18 @@ ${blackrockOutput.ripple_effects.map((e, i) => `  ${i + 1}. ${e}`).join('\n')}
 
 Now provide your Vanguard long-term stability assessment. Ground the team. Separate signal from noise. Give durable execution steps.`;
 
-    let raw = await callGroq(VANGUARD_SYSTEM, userPrompt, 1200);
+    let raw = await callGroq(VANGUARD_SYSTEM, userPrompt, 1800);
     let parsed = parseJSON<VanguardOutput | null>(raw, null as unknown as VanguardOutput);
-    if (!parsed || typeof parsed.stability_score !== 'number') {
-        console.warn('[Vanguard Agent] First attempt returned invalid/empty JSON; retrying once...');
+    if (!parsed || typeof parsed.stability_score !== 'number' || !Number.isFinite(parsed.stability_score)) {
+        console.warn(`[Vanguard Agent] First attempt returned invalid/empty JSON (len=${raw.length}); retrying once...`);
         raw = await callGroq(
             VANGUARD_SYSTEM,
-            `${userPrompt}\n\nIMPORTANT: Return ONLY a valid JSON object matching the schema. No markdown or prose.`,
-            1200,
+            `${userPrompt}\n\nIMPORTANT: Return ONLY a complete, valid JSON object matching the schema. Keep descriptions concise so the JSON is not truncated. No markdown or prose.`,
+            2400,
         );
         parsed = parseJSON<VanguardOutput | null>(raw, null as unknown as VanguardOutput);
     }
-    if (!parsed || typeof parsed.stability_score !== 'number') {
+    if (!parsed || typeof parsed.stability_score !== 'number' || !Number.isFinite(parsed.stability_score)) {
         throw new Error('Vanguard Agent returned invalid or empty JSON response');
     }
 

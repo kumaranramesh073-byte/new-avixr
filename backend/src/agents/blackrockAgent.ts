@@ -98,12 +98,24 @@ ${publicDataContext || 'No live market data was retrieved — base risk analysis
 
 Perform your full Aladdin risk analysis. Generate the RPN, ripple effects, and the Mermaid causal graph.`;
 
-    const raw = await callGroq(BLACKROCK_SYSTEM, userPrompt, 2000);
-    const parsed = parseJSON<(BlackRockOutput & { fmea_items?: FmeaAssessmentProposal[] }) | null>(
+    let raw = await callGroq(BLACKROCK_SYSTEM, userPrompt, 2800);
+    let parsed = parseJSON<(BlackRockOutput & { fmea_items?: FmeaAssessmentProposal[] }) | null>(
         raw,
         null as unknown as BlackRockOutput
     );
-    if (!parsed || typeof parsed.rpn !== 'number') {
+    if (!parsed || typeof parsed.rpn !== 'number' || !Number.isFinite(parsed.rpn)) {
+        console.warn(`[BlackRock Agent] First attempt returned invalid/empty JSON (len=${raw.length}); retrying once...`);
+        raw = await callGroq(
+            BLACKROCK_SYSTEM,
+            `${userPrompt}\n\nIMPORTANT: Return ONLY a complete, valid JSON object matching the schema. Keep descriptions concise so the JSON is not truncated. No markdown fences or prose.`,
+            3500
+        );
+        parsed = parseJSON<(BlackRockOutput & { fmea_items?: FmeaAssessmentProposal[] }) | null>(
+            raw,
+            null as unknown as BlackRockOutput
+        );
+    }
+    if (!parsed || typeof parsed.rpn !== 'number' || !Number.isFinite(parsed.rpn)) {
         throw new Error('BlackRock Agent returned invalid or empty JSON response');
     }
 

@@ -46,20 +46,73 @@ const __dirname = path.dirname(__filename);
 validateRazorpayStartupConfig();
 
 const app = express();
+app.disable('x-powered-by');
+
+// ─── Security Headers ────────────────────────────────────────────────────────
+app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-site');
+    if (process.env.NODE_ENV === 'production') {
+        res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+    }
+    next();
+});
+
+// Explicit CORS allowlist (no wildcard *.vercel.app or `*` with credentials)
+const DEFAULT_ALLOWED_ORIGINS = new Set<string>([
+    ...config.corsOrigins.filter(o => o !== '*'),
+    'https://q-simutron-liart.vercel.app',
+    'https://qsimutron.avixr.in',
+    'https://new-avixr-frontend.vercel.app',
+]);
 
 app.use(cors({
     origin: (origin, callback) => {
         if (!origin) return callback(null, true);
-        const allowed =
-            config.corsOrigins.includes('*') ||
-            config.corsOrigins.includes(origin) ||
-            /\.vercel\.app$/.test(new URL(origin).hostname);
-        return allowed ? callback(null, true) : callback(new Error(`CORS: origin ${origin} not allowed`));
+        let normalizedOrigin = '';
+        try {
+            normalizedOrigin = new URL(origin).origin;
+        } catch {
+            return callback(null, false);
+        }
+        return DEFAULT_ALLOWED_ORIGINS.has(normalizedOrigin)
+            ? callback(null, true)
+            : callback(null, false);
     },
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization', 'Idempotency-Key', 'X-Request-Id'],
     credentials: true,
 }));
+
+// Bounded global API rate limiter (excludes webhook endpoint)
+const globalRateBuckets = new Map<string, { count: number; resetAt: number }>();
+const GLOBAL_RATE_WINDOW_MS = 60_000;
+const GLOBAL_RATE_MAX = 300;
+const GLOBAL_RATE_MAX_KEYS = 10_000;
+
+app.use('/api', (req, res, next) => {
+    if (req.path === '/health' || req.path === '/payments/webhook') return next();
+    const now = Date.now();
+    if (globalRateBuckets.size > GLOBAL_RATE_MAX_KEYS) {
+        for (const [k, v] of globalRateBuckets) {
+            if (now >= v.resetAt) globalRateBuckets.delete(k);
+        }
+    }
+    const key = req.ip || req.socket.remoteAddress || 'unknown';
+    let entry = globalRateBuckets.get(key);
+    if (!entry || now >= entry.resetAt) {
+        entry = { count: 0, resetAt: now + GLOBAL_RATE_WINDOW_MS };
+        globalRateBuckets.set(key, entry);
+    }
+    entry.count += 1;
+    if (entry.count > GLOBAL_RATE_MAX) {
+        return res.status(429).json({ error: 'Too many requests. Please slow down and try again.' });
+    }
+    return next();
+});
 
 // Raw request body MUST be preserved before express.json() for Razorpay webhook HMAC verification
 app.post('/api/payments/webhook', express.raw({ type: 'application/json', limit: '1mb' }), razorpayWebhookHandler);
@@ -74,7 +127,6 @@ app.get('/api/health', (_req, res) => {
         status: 'ok',
         version: '1.0.0',
         timestamp: new Date().toISOString(),
-        model: config.model,
     });
 });
 

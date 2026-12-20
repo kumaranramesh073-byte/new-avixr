@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuthStore } from './store/authStore';
 import { Loader2 } from 'lucide-react';
@@ -10,48 +10,55 @@ import { SidebarProvider } from '@/components/ui/sidebar';
 import Sidebar from './components/layout/Sidebar';
 import TopBar from './components/layout/TopBar';
 
-// Public pages (no auth required)
+// Public pages (eagerly loaded for fast first paint)
 import Landing from './pages/Landing';
 import Auth from './pages/Auth';
-import TestIframe from './pages/TestIframe';
-import HomeCommandCenter from './components/dashboard/HomeCommandCenter';
-import CommandCenterPreview from './components/dashboard/CommandCenterPreview';
-
-// Onboarding (auth but no DNA)
 import Onboarding from './pages/Onboarding';
 
-// App pages
-import MorningBriefing from './pages/MorningBriefing';
-import Session from './pages/Session';
-import Data from './pages/Data';
-import Models from './pages/Models';
-import Manage from './pages/Manage';
-import Architecture from './pages/Architecture';
-import Theme from './pages/Theme';
-import Help from './pages/Help';
+// Lazy-loaded app & preview routes (route-level code splitting)
+const TestIframe = lazy(() => import('./pages/TestIframe'));
+const HomeCommandCenter = lazy(() => import('./components/dashboard/HomeCommandCenter'));
+const CommandCenterPreview = lazy(() => import('./components/dashboard/CommandCenterPreview'));
+
+const MorningBriefing = lazy(() => import('./pages/MorningBriefing'));
+const Session = lazy(() => import('./pages/Session'));
+const Data = lazy(() => import('./pages/Data'));
+const Models = lazy(() => import('./pages/Models'));
+const Manage = lazy(() => import('./pages/Manage'));
+const Architecture = lazy(() => import('./pages/Architecture'));
+const Theme = lazy(() => import('./pages/Theme'));
+const Help = lazy(() => import('./pages/Help'));
 
 // Agent Dashboards
-import LightDashboard from './pages/dashboards/LightDashboard';
-import ReliabilityDashboard from './pages/dashboards/ReliabilityDashboard';
-import ProcessOptDashboard from './pages/dashboards/ProcessOptDashboard';
-import InventoryDashboard from './pages/dashboards/InventoryDashboard';
-import DemandForecastDashboard from './pages/dashboards/DemandForecastDashboard';
-import ResumeDashboard from './pages/dashboards/ResumeDashboard';
-import DeepResearchDashboard from './pages/dashboards/DeepResearchDashboard';
+const LightDashboard = lazy(() => import('./pages/dashboards/LightDashboard'));
+const ReliabilityDashboard = lazy(() => import('./pages/dashboards/ReliabilityDashboard'));
+const ProcessOptDashboard = lazy(() => import('./pages/dashboards/ProcessOptDashboard'));
+const InventoryDashboard = lazy(() => import('./pages/dashboards/InventoryDashboard'));
+const DemandForecastDashboard = lazy(() => import('./pages/dashboards/DemandForecastDashboard'));
+const ResumeDashboard = lazy(() => import('./pages/dashboards/ResumeDashboard'));
+const DeepResearchDashboard = lazy(() => import('./pages/dashboards/DeepResearchDashboard'));
 
 // Real Modules
-import Forecasting from './pages/modules/Forecasting';
-import RiskCenter from './pages/modules/RiskCenter';
-import MarketIntel from './pages/modules/MarketIntel';
-import FinanceEngine from './pages/modules/FinanceEngine';
-import CustomerSentiment from './pages/modules/CustomerSentiment';
-import CompetitorAnalysis from './pages/modules/CompetitorAnalysis';
-import DigitalTwin from './pages/modules/DigitalTwin';
-import AIAdvisor from './pages/modules/AIAdvisor';
-import ExecutiveReports from './pages/modules/ExecutiveReports';
-import SubscriptionPlans from './pages/modules/SubscriptionPlans';
-import AccuracyDashboard from './pages/modules/AccuracyDashboard';
-import Settings from './pages/modules/Settings';
+const Forecasting = lazy(() => import('./pages/modules/Forecasting'));
+const RiskCenter = lazy(() => import('./pages/modules/RiskCenter'));
+const MarketIntel = lazy(() => import('./pages/modules/MarketIntel'));
+const FinanceEngine = lazy(() => import('./pages/modules/FinanceEngine'));
+const CustomerSentiment = lazy(() => import('./pages/modules/CustomerSentiment'));
+const CompetitorAnalysis = lazy(() => import('./pages/modules/CompetitorAnalysis'));
+const DigitalTwin = lazy(() => import('./pages/modules/DigitalTwin'));
+const AIAdvisor = lazy(() => import('./pages/modules/AIAdvisor'));
+const ExecutiveReports = lazy(() => import('./pages/modules/ExecutiveReports'));
+const SubscriptionPlans = lazy(() => import('./pages/modules/SubscriptionPlans'));
+const AccuracyDashboard = lazy(() => import('./pages/modules/AccuracyDashboard'));
+const Settings = lazy(() => import('./pages/modules/Settings'));
+
+function RouteLoader() {
+    return (
+        <div className="flex h-full min-h-[240px] w-full items-center justify-center bg-transparent">
+            <Loader2 size={24} className="animate-spin text-primary" />
+        </div>
+    );
+}
 
 // Placeholder for new OCT modules
 function Placeholder({ title }: { title: string }) {
@@ -73,7 +80,7 @@ export default function App() {
 
     // Render standalone routes bypassing auth and layouts
     if (location.pathname === '/test') {
-        return <TestIframe />;
+        return <Suspense fallback={<RouteLoader />}><TestIframe /></Suspense>;
     }
 
     // The index page is the public landing page for everyone, signed in or not.
@@ -95,6 +102,7 @@ export default function App() {
         return (
             <>
                 <ToastContainer />
+                <Suspense fallback={<RouteLoader />}>
                 <Routes>
                     {/* Landing controls its own layout — no wrapper clipping */}
                     <Route path="/" element={<Landing />} />
@@ -121,6 +129,7 @@ export default function App() {
                     } />
                     <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
+                </Suspense>
             </>
         );
     }
@@ -148,6 +157,7 @@ export default function App() {
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
                 <TopBar />
                 <div style={{ flex: 1, overflowY: 'auto' }} className="bg-transparent">
+                    <Suspense fallback={<RouteLoader />}>
                     <Routes>
                         {/* OCT Home */}
                         <Route path="/" element={<Navigate to="/morning" replace />} />
@@ -188,6 +198,7 @@ export default function App() {
 
                         <Route path="*" element={<Navigate to="/morning" replace />} />
                     </Routes>
+                    </Suspense>
                 </div>
             </div>
         </SidebarProvider>

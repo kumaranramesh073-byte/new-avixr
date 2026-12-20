@@ -17,6 +17,13 @@ const DISCOVER_MAX_REQUESTS = 10;
 
 function checkDiscoveryRateLimit(userId: string): boolean {
     const now = Date.now();
+    if (discoveryHits.size > 5_000) {
+        for (const [k, hits] of discoveryHits) {
+            const active = hits.filter(ts => now - ts < DISCOVER_WINDOW_MS);
+            if (active.length === 0) discoveryHits.delete(k);
+            else discoveryHits.set(k, active);
+        }
+    }
     const recent = (discoveryHits.get(userId) ?? []).filter(ts => now - ts < DISCOVER_WINDOW_MS);
     if (recent.length >= DISCOVER_MAX_REQUESTS) {
         discoveryHits.set(userId, recent);
@@ -74,7 +81,7 @@ dnaRouter.get('/', async (req: Request, res: Response) => {
         });
     } catch (err: any) {
         console.error('[DNA] GET failed:', err.message);
-        return res.status(500).json({ error: err.message });
+        return res.status(500).json({ error: 'Failed to load Business DNA' });
     }
 });
 
@@ -93,7 +100,7 @@ dnaRouter.put('/', async (req: Request, res: Response) => {
         });
     } catch (err: any) {
         console.error('[DNA] PUT failed:', err.message);
-        return res.status(500).json({ error: err.message });
+        return res.status(500).json({ error: 'Failed to save Business DNA' });
     }
 });
 
@@ -111,7 +118,7 @@ dnaRouter.get('/history', async (req: Request, res: Response) => {
         });
     } catch (err: any) {
         console.error('[DNA] GET /history failed:', err.message);
-        return res.status(500).json({ error: err.message });
+        return res.status(500).json({ error: 'Failed to load Business DNA history' });
     }
 });
 
@@ -122,6 +129,6 @@ dnaRouter.delete('/', async (req: Request, res: Response) => {
         return res.json({ success: true, onboardingComplete: false });
     } catch (err: any) {
         console.error('[DNA] DELETE failed:', err.message);
-        return res.status(500).json({ error: err.message });
+        return res.status(500).json({ error: 'Failed to reset Business DNA' });
     }
 });

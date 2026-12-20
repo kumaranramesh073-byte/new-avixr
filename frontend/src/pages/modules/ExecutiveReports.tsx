@@ -92,8 +92,11 @@ export default function ExecutiveReports() {
                 pdf.addImage(imgData, 'PNG', 0, position, pageWidth, imgHeight);
                 heightLeft -= pageHeight;
             }
-            const company = businessDNA?.companyName || 'Company';
-            pdf.save(`${company}-Executive-Board-Report.pdf`);
+            const safeCompany = (businessDNA?.companyName || 'Company')
+                .replace(/[^a-zA-Z0-9_-]+/g, '-')
+                .replace(/^-+|-+$/g, '')
+                .slice(0, 60) || 'Company';
+            pdf.save(`${safeCompany}-Executive-Board-Report.pdf`);
         } finally {
             setDownloading(false);
         }

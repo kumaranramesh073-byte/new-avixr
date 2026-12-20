@@ -215,6 +215,18 @@ export async function renderPdfPagesForOcr(
     maxPages = MAX_OCR_PAGES
 ): Promise<OcrPageImage[]> {
     try {
+        // Node 20 compatibility: pdfjs-dist v6 uses ES2024 Promise.withResolvers
+        if (typeof (Promise as any).withResolvers !== 'function') {
+            (Promise as any).withResolvers = function withResolvers<T>() {
+                let resolve!: (value: T | PromiseLike<T>) => void;
+                let reject!: (reason?: unknown) => void;
+                const promise = new Promise<T>((res, rej) => {
+                    resolve = res;
+                    reject = rej;
+                });
+                return { promise, resolve, reject };
+            };
+        }
         const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
         const { createCanvas } = await import('@napi-rs/canvas');
 
@@ -231,13 +243,15 @@ export async function renderPdfPagesForOcr(
                 canvasAndContext.canvas.width = 0;
                 canvasAndContext.canvas.height = 0;
             }
+            getNoAlphaContext(canvas: any) {
+                return canvas.getContext('2d', { alpha: false });
+            }
         }
 
         const loadingTask = pdfjs.getDocument({
             data: new Uint8Array(buf),
             CanvasFactory: NodeNapiCanvasFactory as any,
             useSystemFonts: true,
-            isEvalSupported: false,
             disableFontFace: true,
             verbosity: 0,
         });
@@ -280,7 +294,7 @@ export async function renderPdfPagesForOcr(
             page.cleanup();
         }
 
-        await pdfDoc.destroy();
+        await loadingTask.destroy();
         if (rendered.length > 0) {
             return rendered;
         }
